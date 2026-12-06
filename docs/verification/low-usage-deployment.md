@@ -1,6 +1,6 @@
 # Low-usage deployment investigation
 
-[Issue #775](https://github.com/nick-neely/tendnote/issues/775) asks whether an opt-in profile can reduce database wakes while keeping the hosted app available. The current evidence supports keeping the hourly safety pass and testing optional scheduled work separately. A hosted profile decision still needs a representative attribution window and an isolated Preview comparison.
+[Issue #775](https://github.com/nick-neely/tendnote/issues/775) asks whether an opt-in profile can reduce database wakes while keeping the hosted app available. The isolated Preview woke once per profile and showed a nine-second difference in awake time. The rollback generated an overdue Morning Agenda. The evidence is insufficient to justify rolling out the tested switch.
 
 ## Production baseline
 
@@ -55,6 +55,58 @@ For the scheduled First Value trial, prepare a Preview-only build that supplies 
 
 Drive the authenticated cron through the baseline, paused, and resumed states. Start with an open First Value episode for the pause trial. On an eligible paused tick, verify there is no First Value claim, outbound probe, or sample, the episode stays open, and the other alert conditions still run. After resuming, verify the next eligible tick claims and records its own fixture result through the daily policy. For the separate on-demand trial, invoke `checkFirstValuePath` with the fixture dependencies outside the idle observation window and verify the scheduled state is unchanged. [First Value policy and operator command](../operations/synthetic-first-value-check.md)
 
+## Hosted fixture trial, December 5–6, 2026
+
+The trial used a protected Preview in a separate Vercel project, a fresh Neon project in `aws-us-east-1` with a fixed 0.25 CU compute and five-minute autosuspend, and dedicated Redis, Stripe Sandbox and private Blob Recovery Journal resources. App and Eve shared the fixture database. The operator used a separately scoped shell and a disposable Neon restore branch. Marketing, model answers, email, push acceptance and operator notifications used fixture responses or sinks. Sign-in, notes, Actions, durable claims, Stripe test-mode reconciliation and the Recovery Journal used their hosted paths.
+
+Vercel required an initial Production-target deployment to bootstrap the new project. That deployment served an inert static page. Both Tendnote profiles ran on Preview from one disposable build of `a2e233bf`. A Preview-only Redis switch gated the two optional stages. The isolated driver concurrently invoked the real web recovery route and a protected fixture route calling Eve's scheduler. This exercised the hosted handlers with an explicit tick and a simulated clock for First Value's daily policy. The baseline switch settings matched the existing prelaunch schedule policy.
+
+### Scheduled compute
+
+The driver verified Neon was idle before each tick and waited for autosuspend after each tick. The first idle boundary was established with a manual suspend after setup. Both ending boundaries used natural autosuspend. Awake time is the difference between the provider's `created_at` values for the finished start and suspend on the fixture endpoint. The driver made one matched observation per profile, with browser and provider tests outside these windows.
+
+| Profile | Observation window (UTC, December 6) | Compute starts | Awake time |
+| --- | --- | ---: | ---: |
+| Baseline | 00:07:15–00:12:52 | 1 | 5 min 28 sec |
+| Candidate | 00:12:53–00:18:31 | 1 | 5 min 19 sec |
+
+Both web and Eve entry points returned 200. In the baseline, Eve ran and the scheduled First Value model double produced the planned failure. In the candidate, Eve logged a skip and scheduled First Value returned `skipped`. Web recovery, including Stripe reconciliation and the operator alert pass, ran in both. The web pass still woke the compute. A nine-second difference on one tick per profile gives insufficient evidence of material savings.
+
+### Foreground browser checks
+
+Fresh Chromium contexts used the same fictional owner and Preview deployment. First open measures navigation to a visible sign-in heading. Sign-in measures starting credential entry through the admitted app. The cold trials verified the database was idle immediately before navigation. Baseline used manual suspension and candidate followed natural autosuspend. A baseline locator matched two renderings of an Action after the first cold timing sample, so the baseline flow was repeated with a locator scoped to the main pane.
+
+| Profile | Database before opening | Samples | First open | Sign-in to admitted app |
+| --- | --- | ---: | ---: | ---: |
+| Baseline | Idle | 2 | 0.98–3.53 sec | 2.72–4.78 sec |
+| Baseline | Warm | 1 | 0.58 sec | 2.21 sec |
+| Candidate | Idle | 1 | 3.10 sec | 3.84 sec |
+| Candidate | Warm | 1 | 0.63 sec | 2.24 sec |
+
+Both profiles signed in, saved and reloaded a note, and created and reloaded a manual Action. The small timing samples show that the cold paths opened successfully. They are too few to estimate a profile-specific latency change.
+
+### First Value and rollback
+
+The candidate tick claimed neither a scheduled run nor the paused day's grounded-answer check. The daily ledger stayed on the baseline day and the First Value episode remained open. An on-demand fixture check passed all steps and gave the expected grounded fixture answer. The ledger and episode matched before and after the on-demand check.
+
+Returning to baseline used the same app deployment, Neon database, Redis and queue. The next eligible tick claimed a scheduled First Value check, recorded a clean fixture result and cleared the open episode. A Reminder queued before the change reached the push sink 2.09 seconds after its due time, on its original revision, with one attempt. An overdue daily schedule and an actively leased weekly schedule both stayed intact while paused. After the switch back, the weekly lease and attempt count stayed intact, while Eve generated one Morning Agenda for the missed daily date. The switch alone fails the skip-missed-occurrences requirement. The Birthday planning, Post-meeting aftercare and Action summary rollover cases were outside the concrete schedule fixtures.
+
+In a second fixture run, the operator advanced the unleased daily row to its next eligible UTC occurrence while the dispatcher was paused. The resumed tick generated no brief for that missed date and the weekly lease stayed intact. This was a manual transition for one fixture schedule. The disposable build did not implement a general recurrence advance. The Preview finished on the baseline switches with the simulated clock removed.
+
+### Provider and deadline checks
+
+| Check | Baseline and candidate result |
+| --- | --- |
+| Committed Reminder | A Reminder saved through the hosted Action form published a delayed Vercel Queue message. The signed callback reached the push sink once, 1.82 sec after the due time in baseline and 2.25 sec in candidate. Both were within the five-minute Reliability Indicator for this fixture. |
+| Lost and stale Reminder wakes | In each profile a fixture transport acknowledged a publish and deliberately dropped the pointer. The trial aged the published rows by eight minutes to put them beyond the five-minute grace. The hosted recovery pass re-armed the fresh job at revision 2, and the signed Vercel Queue callback reached the push sink once. Actual acceptance was 7 min 25 sec after the simulated baseline due time and 9 min 6 sec after the simulated candidate due time. The same pass suppressed the expired job without a push attempt. These runs exercise the fallback at one manually driven tick per profile. |
+| Stripe Sandbox | The fixture subscriptions generated paid invoices. With each webhook withheld, the next fixture-driven recovery tick projected paid access. A signed late delivery and its replay returned 200 with one access profile and identical access state. Reconciliation and both receipts produced three fixture email fences under the same invoice idempotency key. The email sink accepted those attempts. Provider-side email deduplication was outside the trial. |
+| Inbound capture | A signed fictional Discord interaction passed through the hosted Eve route and returned a successful capture in each profile. |
+| Account and household retention | Self-service account deletion removed the intended fixture account in both profiles. The hourly pass purged an expired account and kept an account before its deadline. For dissolved household rows, it kept the 29-day row and purged the 31-day row in both profiles. |
+
+### Restore
+
+The restore branch forked before self-service deletion of a fictional account. With Outbound Pause enabled on the restore branch, the repository restore commands committed a journal cutover marker, replayed the deletion and applied three earlier email fences. A second replay after the candidate account deletions purged two more fixture accounts and applied 12 email fences. The source Preview continued to use its original branch. The isolated Neon history setting was seven days. Extending the fixture restore branch expiry beyond that window opened the backup alert on a candidate tick. Restoring the original expiry cleared the alert on the next tick. The replay used email fences. No export delivery was seeded for this restore.
+
 ## Local verification
 
 The production build at `3c1f1366` ran in hosted mode on loopback with disposable Postgres and Redis. After the five-second hold cache expired, the unknown path returned 404 after one hold query and `/region` returned 200 after one hold query. The manifest and icon returned 200 with zero hold queries. Placing a fictional hold blocked a product navigation, a POST, auth, the unknown path, and authenticated cron with 503 and `Retry-After: 300`. The icon remained available. The Stripe request reached its handler without a hold query and returned the missing-fixture-configuration response. Lifting the hold let the next request past the gate after cache expiry. These are single-instance observations of the current policy.
@@ -63,4 +115,4 @@ The loopback Chromium trial rendered the sign-in page, submitted fixture credent
 
 `pnpm verify`, `pnpm db:migrate`, `pnpm test:browser`, and `pnpm test:instant` passed locally. The Chromium component contracts passed 53 tests. The Chromium Instant matrix passed 28 tests, including authoritative Action completion and reopening on desktop and mobile. The focused Vitest suites passed for the proxy, web recovery, reminders and lost wake-ups, Stripe billing intake, inbound Discord capture, account deletion and retention, backup surfaces, and restore policy. The fifteen durable Postgres First Value and schedule retry tests also passed. The provider contracts use fixture doubles.
 
-Hosted first-open latency, active compute under the candidate, and the end-to-end provider and rollback trials remain open. The local checks cannot establish the Vercel routing, queue, provider, or Neon idle behavior of the candidate. Keep the issue open until the Preview finishes and report any remaining attribution gaps with the results.
+The Preview results cover the fixture workloads above. A representative production attribution window, live device delivery qualification in #759, and verified recurrence rollover are still needed for a rollout decision. Keep #775 open.
