@@ -47,7 +47,7 @@ jobs:
     steps:
       - name: Set up RunsOn
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork }}
-        uses: runs-on/action@efac073ea2507ec18797de3a81704201ade11d9d # v2.3.1
+        uses: runs-on/action@4a3bfc79f21a9b97e972e2ba75a2b0b1e9688670 # v2.7.1
 
       - name: Check paths
         id: filter
