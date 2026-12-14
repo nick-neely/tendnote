@@ -19,6 +19,7 @@ describe("proxy matcher", () => {
     "/no-such-page",
     // Only the exact crawler file skips the proxy; anything shaped like it
     // stays under the Service-Wide Hold and the Region Block.
+    "/robots.txt/",
     "/robots.txt/extra",
     "/robots.txt.bak",
     "/en/robots.txt",
@@ -30,6 +31,7 @@ describe("proxy matcher", () => {
     // Crawlers fetch this on their own schedule; answering it from the static
     // file keeps that traffic from waking the database for the hold lookup (#775).
     "/robots.txt",
+    "/robots.txt?x=1",
     "/_next/static/chunks/app.js",
     "/favicon.ico",
     "/icons/tendnote-192.png",
