@@ -10,8 +10,10 @@ While it is in force:
   gets a static page that links to the status page. Server Functions, API
   calls, Better Auth, Eve, and the Discord interactions endpoint get plain
   text. Nothing behind the page is rendered or read. Static build assets,
-  icons, and the PWA files still load, because the proxy never covers them.
-  They hold no account data.
+  icons, the PWA files, and robots.txt still load, because the proxy never
+  covers them
+  ([ADR 0270](../adr/0270-robots-txt-is-served-without-the-proxy.md)). They
+  hold no account data.
 - Export and deletion are suspended. The recovery cron stands down
   (`{"status":"held"}`), so the account-deletion sweep, Lapsed purges,
   deletion notices, export expiry, and operator alerts wait. Every queue
