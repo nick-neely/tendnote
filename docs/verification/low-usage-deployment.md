@@ -71,6 +71,8 @@ Two further read-only samples used the same method and extended the coverage to 
 
 These are timing correlations, not proof of the caller. The owner approved the robots.txt exception alone. [ADR 0270](../adr/0270-robots-txt-is-served-without-the-proxy.md) serves a static allow-all robots.txt that the proxy matcher skips. The app root, unknown paths and probes still read the hold.
 
+A local production build in hosted mode, against a scratch database with a hold placed, answered GET and HEAD `/robots.txt` with `200` and the allow-all file. The app root, `/robots.txt/extra`, an unknown path and `/wp-login.php` returned `503` with `Retry-After`. Ten robots.txt requests recorded no database transaction, against five for one request to the app root. This shows the shipped path is database-free; it does not measure hosted wake savings.
+
 ## Candidate to compare
 
 Keep the web recovery and alert pass hourly. The proposed Preview controls would gate the Eve dispatcher before owner resolution and skip scheduled First Value before claiming a run. Compare these controls against the current hourly web and Eve passes and daily First Value policy. The existing per-owner usage pause still reads Postgres and can dispatch deterministic work. Disabling the alert destinations would also disable the required readings. The experiment needs controls at the dispatcher and First Value call sites. [Eve dispatcher](../../apps/agent/agent/schedules/brief-dispatcher.ts) · [Operator alert pass](../../apps/web/src/lib/operator-alerts/pass.ts) · [Background pass policy](../adr/0269-prelaunch-background-passes-run-hourly.md) · [Synthetic check policy](../adr/0268-prelaunch-first-value-checks-run-daily.md)

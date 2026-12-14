@@ -23,7 +23,7 @@ describe("proxy matcher", () => {
     "/robots.txt/extra",
     "/robots.txt.bak",
     "/en/robots.txt",
-  ])("runs the hold and region checks for %s", (path) => {
+  ])("matches the proxy for %s", (path) => {
     expect(proxyRuns(path)).toBe(true);
   });
 
@@ -38,7 +38,7 @@ describe("proxy matcher", () => {
     "/sw.js",
     "/offline-v2.html",
     "/manifest.webmanifest",
-  ])("leaves %s to be served without the proxy", (path) => {
+  ])("skips the proxy for %s", (path) => {
     expect(proxyRuns(path)).toBe(false);
   });
 });
