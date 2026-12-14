@@ -24,6 +24,55 @@ One-minute production aggregates from `vercel.function_invocation.count` and `ve
 
 The production project returned only recent function and proxy aggregates. Vercel rejected the historical function query and the CDN request aggregate on the current plan. The measured slices do not establish separate wake counts for synthetic checks, inbound webhooks, queue callbacks, genuine foreground use, or public/static and 404 traffic. Treat the rest of the windows as unattributed. Keep account data, request paths with identifiers, raw logs, and billing figures out of the findings.
 
+## Production follow-up, December 12, 2026
+
+Using the same Neon method for the seven days ending at 21:00 UTC on December 12, 238 of 384 starts occurred outside the first minute of the hour. Intervals beginning with those 238 starts accounted for 25 h 2 min of the 39 h 18 min awake. Of those intervals, 174 lasted at most six minutes. A later caller can extend an interval, so its entire duration cannot be assigned to the first request.
+
+For the 23 hours from December 11 at 23:00 UTC to December 12 at 22:00 UTC, compare each off-hour start with production web runtime log entries within five seconds on either side. Query in slices of at most three hours. No slice reached the 100-entry limit. Count each start once, collapsing repeated entries with the same method and route family. This window overlaps the seven-day sample and replaces the initial 21-hour log sample.
+
+| Nearby logged activity | Off-hour starts |
+| --- | ---: |
+| App root alone (six GET, one HEAD) | 7 |
+| GET /robots.txt alone | 4 |
+| Apparent probes alone (two POST, one GET) | 3 |
+| Other single family | 1 |
+| Multiple families, including one with /robots.txt | 3 |
+| No nearby log entry | 2 |
+
+Runtime logs can omit requests. These matches establish neither caller identity nor the first database reader. The four isolated robots matches are a reason to test a narrow change. Leave homepage traffic, unknown paths and POSTs in the existing hold policy.
+
+### Protected proxy experiment, December 12
+
+The temporary Preview used the source at `6c0ea48a`, a separate fixture project and the fixture Neon endpoint with 300-second autosuspend. The web deployment configuration omitted cron and queue triggers. Contract tests imported a copy of the original configuration. The experiment refused to run outside Preview, hosted admission or the fixture database host. No production code or settings changed.
+
+On that build only, a trial header selected an early response for GET and HEAD on exactly two paths. The trial proxy applied the existing region decision first. For allowed requests, it returned plain text with `Cache-Control: no-store` and a trial marker. It served `User-agent: *` and `Disallow: /` for robots and an empty 404 for the synthetic invalid path, with no body for HEAD. Neither response continued to a rewrite or product handler. All other requests followed the original hold and region checks. The shipped change differs (see below).
+
+| Request batch, in order | GET and HEAD /robots.txt | GET and HEAD /wp-login.php | Fixture Neon starts |
+| --- | --- | --- | ---: |
+| Candidate | 200 | 404 | 0 |
+| Original proxy | 404 | 404 | 1 |
+
+Both batches began idle. All four candidate responses carried the trial marker. Neon remained idle with no intervening start before the original batch, after which Neon recorded one finished start and the endpoint was active. This is one comparison of two batches. It cannot isolate the second path's contribution or estimate weekly savings. A Disallow directive would also change crawler behavior, so the shipped file allows all crawling.
+
+The hosted root, region page, unknown path, robots subpath and POST to robots returned no trial marker. Local tests with a simulated hold verified 503 and Retry-After on protected routes, the Stripe exemption, release after cache expiry, and region refusal on the two terminal paths. The two terminal responses deliberately stayed available during a hold, which narrowed the coverage specified by ADR 0262 and needed the owner's approval.
+
+### Combined traffic study, December 11-14
+
+Two further read-only samples used the same method and extended the coverage to 65 hours, from December 11 at 23:00 UTC to December 14 at 16:00 UTC. No query slice reached the entry limit, and no collection gap was found.
+
+| Measure | Count |
+| --- | ---: |
+| Compute starts | 162 |
+| Off-hour starts | 107 |
+| Off-hour starts near GET /robots.txt alone | 19 |
+| Off-hour starts near the app root alone | 41 |
+| Off-hour starts near /wp-login.php alone | 0 |
+| Off-hour starts with no nearby log entry | 14 |
+
+These are timing correlations, not proof of the caller. The owner approved the robots.txt exception alone. [ADR 0270](../adr/0270-robots-txt-is-served-without-the-proxy.md) serves a static allow-all robots.txt that the proxy matcher skips. The app root, unknown paths and probes still read the hold.
+
+A local production build in hosted mode, against a scratch database with a hold placed, answered GET and HEAD `/robots.txt` with `200`, the GET carrying the allow-all file. The app root, `/robots.txt/extra`, an unknown path and `/wp-login.php` returned `503` with `Retry-After`. Ten robots.txt requests recorded no database transaction, against five for one request to the app root. This shows the shipped path is database-free; it does not measure hosted wake savings.
+
 ## Candidate to compare
 
 Keep the web recovery and alert pass hourly. The proposed Preview controls would gate the Eve dispatcher before owner resolution and skip scheduled First Value before claiming a run. Compare these controls against the current hourly web and Eve passes and daily First Value policy. The existing per-owner usage pause still reads Postgres and can dispatch deterministic work. Disabling the alert destinations would also disable the required readings. The experiment needs controls at the dispatcher and First Value call sites. [Eve dispatcher](../../apps/agent/agent/schedules/brief-dispatcher.ts) · [Operator alert pass](../../apps/web/src/lib/operator-alerts/pass.ts) · [Background pass policy](../adr/0269-prelaunch-background-passes-run-hourly.md) · [Synthetic check policy](../adr/0268-prelaunch-first-value-checks-run-daily.md)
@@ -40,7 +89,7 @@ Pausing Eve and synthetic work can reduce invocations or shorten an awake interv
 
 ### Service-Wide Hold
 
-The local proxy experiment is about separating public/static traffic from product requests. The existing matcher exempts framework static assets, icons, the service worker, the offline page, and the manifest. `/region` and unknown paths reach the hold gate. `/` is a product route. Any experiment expanding the exemptions needs an explicit list of routes that serve no product behavior, including under rewrites, and must preserve the region gate and the Stripe webhook exemption. Unknown route classification must keep new product routes covered by default. ADR 0262 currently covers matched requests even if they ultimately redirect or return 404. A coverage change needs its own approval and proof that a placed or lifted hold still takes effect promptly across instances. [Proxy](../../apps/web/src/proxy.ts) · [Hold decision](../adr/0262-the-service-wide-hold-is-a-database-record-enforced-at-the-proxy.md)
+The local proxy experiment is about separating public/static traffic from product requests. The existing matcher exempts framework static assets, icons, the service worker, the offline page, the manifest, and, since [ADR 0270](../adr/0270-robots-txt-is-served-without-the-proxy.md), robots.txt. `/region` and unknown paths reach the hold gate. `/` is a product route. Any experiment expanding the exemptions needs an explicit list of routes that serve no product behavior, including under rewrites, and must preserve the region gate and the Stripe webhook exemption. Unknown route classification must keep new product routes covered by default. ADR 0262 currently covers matched requests even if they ultimately redirect or return 404. A coverage change needs its own approval and proof that a placed or lifted hold still takes effect promptly across instances. [Proxy](../../apps/web/src/proxy.ts) · [Hold decision](../adr/0262-the-service-wide-hold-is-a-database-record-enforced-at-the-proxy.md)
 
 ## Run the hosted comparison
 

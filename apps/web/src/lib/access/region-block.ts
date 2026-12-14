@@ -19,6 +19,8 @@ export function requestCountry(headers: Pick<Headers, "get">): string | null {
  * The exemptions are the region page itself and the server-to-server receivers,
  * whose callers (Vercel cron and queues, Eve's signed cache reconcile, Discord
  * interactions, Stripe and Resend webhooks) are not visitors and may originate anywhere.
+ * Static files the proxy matcher skips, robots.txt among them (ADR 0270), never
+ * reach the block at all.
  */
 const EXEMPT_PATH_PREFIXES = [
   REGION_PAGE_PATH,

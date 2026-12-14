@@ -1,6 +1,8 @@
 # ADR 0262: The Service-Wide Hold is a database record enforced at the proxy
 
 Status: Accepted in the October 4, 2026 implementation of issue #634.
+[ADR 0270](0270-robots-txt-is-served-without-the-proxy.md) later took robots.txt
+out of the proxy, so it also answers during a hold.
 
 ## Context
 

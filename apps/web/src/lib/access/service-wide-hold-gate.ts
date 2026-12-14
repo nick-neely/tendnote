@@ -4,7 +4,9 @@ import { renderServiceHoldPage } from "./service-wide-hold-page";
 /**
  * The one route a Service-Wide Hold leaves answering (#634): Stripe's webhook
  * receiver, so billing events keep being recorded for reconciliation. The
- * status page is hosted apart from the product and never reaches this proxy.
+ * status page is hosted apart from the product and never reaches this proxy,
+ * and neither do the static files its matcher skips, robots.txt among them
+ * (ADR 0270).
  */
 const HELD_EXEMPT_PATH = "/api/stripe/webhook";
 
