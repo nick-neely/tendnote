@@ -81,6 +81,23 @@ describe("isHeld", () => {
     await expect(kept[0]).resolves.toBeUndefined();
   }, 1_000);
 
+  it("keeps the seed alive from the moment Redis misses, even if the proxy stops waiting on the record", async () => {
+    const store = memoryStore(null);
+    let answerRecord: (hold: ServiceWideHold) => void = () => undefined;
+    const kept: Promise<unknown>[] = [];
+    const copy = holdCopy(store, () => new Promise((resolve) => (answerRecord = resolve)), {
+      keepAlive: (task) => kept.push(task),
+    });
+
+    void copy.isHeld();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(kept).toHaveLength(1);
+
+    answerRecord(OPEN);
+    await kept[0];
+    expect(store.value()).toMatch(/^held:hold_2#/);
+  });
+
   it("asks the record when Redis cannot answer, so a lost copy never opens a held product", async () => {
     const store = memoryStore("lifted:hold_1");
     store.get = async () => {

@@ -122,16 +122,17 @@ export function createServiceHoldCopy(input: {
       }
       if (copy !== null) return isHeldCopy(copy);
 
-      const fromRecord = stateOf(await readRecord());
-      // Not awaited: a stalled write must not spend the proxy's read budget.
-      // If it is lost, the next request seeds the copy again.
+      const fromRecord = readRecord().then(stateOf);
+      // Kept alive from the miss, not awaited: the proxy may stop waiting on a
+      // database that is waking up, and the seed must still land so the next
+      // request does not wake it again. If it is lost, the next miss seeds.
       keepAlive(
-        withTimeout(store.replace(key(), null, stamped(fromRecord)), copySyncTimeoutMs).then(
-          () => undefined,
-          logFailure("service_wide_hold.copy_seed_failed"),
-        ),
+        withTimeout(
+          fromRecord.then((state) => store.replace(key(), null, stamped(state))),
+          copySyncTimeoutMs,
+        ).then(() => undefined, logFailure("service_wide_hold.copy_seed_failed")),
       );
-      return isHeldCopy(fromRecord);
+      return isHeldCopy(await fromRecord);
     },
 
     /** The recovery pass: repairs a copy that drifted from the record. */

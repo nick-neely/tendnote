@@ -46,8 +46,9 @@ consumer still read the row.
 **No write overwrites a newer state.** Every writer reads the copy, then the
 row, and replaces the copy only if it still holds the value read first, using
 one compare-and-set script. With no copy, the proxy seeds it this way without
-holding up the response, and the platform keeps the write running for up to
-five seconds afterwards. Each recovery pass repairs a drifted copy this way.
+holding up the response: from the moment Redis has no copy, the platform keeps
+the row read and the write running for up to five seconds, even when the
+proxy stops waiting on a database that is still waking up. Each recovery pass repairs a drifted copy this way.
 The hold command rewrites the copy even when its state already matches, and
 starts over when another writer got there first. Because every write leaves a
 new stamp, a write that lands in between always changes the value, and the
