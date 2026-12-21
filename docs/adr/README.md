@@ -99,6 +99,7 @@ the bounded publication evidence path.
 - [0268 - Prelaunch First Value checks run once a day](0268-prelaunch-first-value-checks-run-daily.md)
 - [0269 - Prelaunch background passes run hourly](0269-prelaunch-background-passes-run-hourly.md)
 - [0270 - robots.txt is served without the proxy](0270-robots-txt-is-served-without-the-proxy.md)
+- [0271 - The proxy reads the Service-Wide Hold from a Redis copy](0271-the-proxy-reads-the-service-wide-hold-from-a-redis-copy.md)
 
 The catalog intentionally omits the Phase 9a planning workspace. That
 workspace remains useful to maintainers, but it is not a newcomer evidence

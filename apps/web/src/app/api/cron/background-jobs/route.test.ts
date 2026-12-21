@@ -47,6 +47,12 @@ const { isServiceWideHoldActive } = vi.hoisted(() => ({
   isServiceWideHoldActive: vi.fn(async () => false),
 }));
 vi.mock("@tendnote/db/queries/service-wide-hold", () => ({ isServiceWideHoldActive }));
+const { reconcileHoldCopy } = vi.hoisted(() => ({
+  reconcileHoldCopy: vi.fn(async () => "current"),
+}));
+vi.mock("@/lib/access/service-wide-hold-copy-redis", () => ({
+  serviceHoldCopy: { reconcile: reconcileHoldCopy },
+}));
 
 const { carryOutRetentionDeadlines } = vi.hoisted(() => ({
   carryOutRetentionDeadlines: vi.fn(async () => ({ scanned: 0 })),
@@ -154,6 +160,30 @@ describe("background-jobs recovery cron route", () => {
     expect(reconcileStripe).not.toHaveBeenCalled();
     expect(runBackgroundJobRecovery).not.toHaveBeenCalled();
     expect(carryOutRetentionDeadlines).not.toHaveBeenCalled();
+  });
+
+  it("repairs the proxy's hold copy before a Service-Wide Hold stands the pass down", async () => {
+    vi.stubEnv("CRON_SECRET", SECRET);
+    isServiceWideHoldActive.mockResolvedValueOnce(true);
+
+    await GET(request(`Bearer ${SECRET}`));
+
+    expect(reconcileHoldCopy).toHaveBeenCalledOnce();
+  });
+
+  it("runs the pass when the hold copy cannot be repaired", async () => {
+    vi.stubEnv("CRON_SECRET", SECRET);
+    reconcileHoldCopy.mockRejectedValueOnce(new Error("connection refused"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    const response = await GET(request(`Bearer ${SECRET}`));
+
+    expect(response.status).toBe(200);
+    expect(runBackgroundJobRecovery).toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(
+      "service_wide_hold.copy_reconcile_failed",
+      expect.objectContaining({ error: "connection refused" }),
+    );
   });
 
   it("checks the pause only after authorizing", async () => {

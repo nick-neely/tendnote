@@ -1,9 +1,12 @@
-import { isServiceWideHoldActive } from "@tendnote/db/queries/service-wide-hold";
 import type { NextRequest } from "next/server";
 import { regionBlockResponse } from "@/lib/access/region-block";
+import { serviceHoldCopy } from "@/lib/access/service-wide-hold-copy-redis";
 import { createServiceHoldCheck, serviceHoldResponse } from "@/lib/access/service-wide-hold-gate";
 
-const isServiceHeld = createServiceHoldCheck({ read: isServiceWideHoldActive, logger: console });
+// The hold is read from its Redis copy, not Postgres (ADR 0271): most requests
+// that reach the proxy are crawlers and scanners, and a database read for each
+// would wake the suspended database.
+const isServiceHeld = createServiceHoldCheck({ read: serviceHoldCopy.isHeld, logger: console });
 
 export async function proxy(request: NextRequest) {
   return (

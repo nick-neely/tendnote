@@ -73,6 +73,27 @@ These are timing correlations, not proof of the caller. The owner approved the r
 
 A local production build in hosted mode, against a scratch database with a hold placed, answered GET and HEAD `/robots.txt` with `200`, the GET carrying the allow-all file. The app root, `/robots.txt/extra`, an unknown path and `/wp-login.php` returned `503` with `Retry-After`. Ten robots.txt requests recorded no database transaction, against five for one request to the app root. This shows the shipped path is database-free; it does not measure hosted wake savings.
 
+### Client study, December 20-21
+
+CDN request records carry the client's user agent, country and cache result, but the current plan returns only the last 24 hours. One read-only sample covered December 20 at 15:02 UTC to December 21 at 14:52 UTC. Each Neon start was matched to production requests from ten seconds before to five seconds after it, and clients were grouped by user-agent family. Request paths with identifiers and raw records stayed private.
+
+| Starts | Count | Awake hours |
+| --- | ---: | ---: |
+| First minute of the hour, beside the scheduled Eve request | 16 | 1.5 |
+| Off-hour | 42 | 4.6 |
+| All | 58 | 6.1 |
+
+| Nearby client in the off-hour starts | Starts |
+| --- | ---: |
+| One old iPhone user agent (iOS 13.2.3), a common scanner disguise | 15 |
+| Search, SEO and monitoring crawlers | 13 |
+| Ordinary browser user agents, not separable from disguised bots | 10 |
+| Other scanners and headless browsers | 4 |
+
+The requests were for the app root, `/sign-in`, other page shells and 404 probes such as `/env.json` and `/xmlrpc.php`, mostly served as prerendered or cached responses. The busiest client, a desktop Safari user agent, sent 125 requests in about a minute that swept configuration and API paths. robots.txt appeared only beside other requests. These are timing correlations, not proof of the caller. The proxy's hold lookup is the one database read these requests share.
+
+[ADR 0271](../adr/0271-the-proxy-reads-the-service-wide-hold-from-a-redis-copy.md) moves that lookup to a Redis copy of the hold record. A local production build in hosted mode used a scratch database and an isolated Redis database. Thirty signed-out requests over 15 seconds to the app root, an unknown path, `/sign-in`, `/wp-login.php` and HEAD `/` recorded no database transaction above the idle baseline. A hold placed by the command refused the next request with `503`, and a lift was served again 4.7 seconds after the command. With the copy deleted during a hold, the next request read the record, answered `503` and restored the copy. A server whose Redis was unreachable still refused requests during a hold, in about half a second, by reading the record. A repair pass corrected a stale copy, and the compare-and-set refused a write whose expected value had changed. This does not measure hosted wake savings.
+
 ## Candidate to compare
 
 Keep the web recovery and alert pass hourly. The proposed Preview controls would gate the Eve dispatcher before owner resolution and skip scheduled First Value before claiming a run. Compare these controls against the current hourly web and Eve passes and daily First Value policy. The existing per-owner usage pause still reads Postgres and can dispatch deterministic work. Disabling the alert destinations would also disable the required readings. The experiment needs controls at the dispatcher and First Value call sites. [Eve dispatcher](../../apps/agent/agent/schedules/brief-dispatcher.ts) · [Operator alert pass](../../apps/web/src/lib/operator-alerts/pass.ts) · [Background pass policy](../adr/0269-prelaunch-background-passes-run-hourly.md) · [Synthetic check policy](../adr/0268-prelaunch-first-value-checks-run-daily.md)
@@ -89,7 +110,7 @@ Pausing Eve and synthetic work can reduce invocations or shorten an awake interv
 
 ### Service-Wide Hold
 
-The local proxy experiment is about separating public/static traffic from product requests. The existing matcher exempts framework static assets, icons, the service worker, the offline page, the manifest, and, since [ADR 0270](../adr/0270-robots-txt-is-served-without-the-proxy.md), robots.txt. `/region` and unknown paths reach the hold gate. `/` is a product route. Any experiment expanding the exemptions needs an explicit list of routes that serve no product behavior, including under rewrites, and must preserve the region gate and the Stripe webhook exemption. Unknown route classification must keep new product routes covered by default. ADR 0262 currently covers matched requests even if they ultimately redirect or return 404. A coverage change needs its own approval and proof that a placed or lifted hold still takes effect promptly across instances. [Proxy](../../apps/web/src/proxy.ts) · [Hold decision](../adr/0262-the-service-wide-hold-is-a-database-record-enforced-at-the-proxy.md)
+Since [ADR 0271](../adr/0271-the-proxy-reads-the-service-wide-hold-from-a-redis-copy.md), the proxy reads the hold from a Redis copy, so matched requests no longer read Postgres there. The local proxy experiment is about separating public/static traffic from product requests. The existing matcher exempts framework static assets, icons, the service worker, the offline page, the manifest, and, since [ADR 0270](../adr/0270-robots-txt-is-served-without-the-proxy.md), robots.txt. `/region` and unknown paths reach the hold gate. `/` is a product route. Any experiment expanding the exemptions needs an explicit list of routes that serve no product behavior, including under rewrites, and must preserve the region gate and the Stripe webhook exemption. Unknown route classification must keep new product routes covered by default. ADR 0262 currently covers matched requests even if they ultimately redirect or return 404. A coverage change needs its own approval and proof that a placed or lifted hold still takes effect promptly across instances. [Proxy](../../apps/web/src/proxy.ts) · [Hold decision](../adr/0262-the-service-wide-hold-is-a-database-record-enforced-at-the-proxy.md)
 
 ## Run the hosted comparison
 

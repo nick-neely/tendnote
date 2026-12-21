@@ -2,11 +2,14 @@ import type { ServiceWideHold } from "@tendnote/db/queries/service-wide-hold";
 
 /**
  * What placing and lifting the Service-Wide Hold touch (#634): its records and
- * nothing else. The hold takes effect because the proxy, the recovery cron, and
- * every queue consumer read the open record, so no session, subscription, or
- * account is changed by placing it, and lifting it restores exactly what was.
+ * the proxy's Redis copy of them (ADR 0271), nothing else. The hold takes
+ * effect because the proxy reads that copy and the recovery cron and every
+ * queue consumer read the open record, so no session, subscription, or account
+ * is changed by placing it, and lifting it restores exactly what was.
  */
 export type ServiceWideHoldDependencies = {
+  /** Writes the record's current state to the proxy's copy. */
+  publishHoldCopy: () => Promise<void>;
   findOpenServiceWideHold: () => Promise<ServiceWideHold | null>;
   recordServiceWideHold: (input: { reason: string; placedAt: Date }) => Promise<ServiceWideHold>;
   liftServiceWideHold: (input: { at: Date }) => Promise<ServiceWideHold | null>;
@@ -27,10 +30,13 @@ export async function placeServiceWideHold(
   if (!reason) throw new Error("A Service-Wide Hold needs a reason.");
 
   const open = await deps.findOpenServiceWideHold();
-  if (open) return { holdId: open.id, placedAt: open.placedAt, alreadyHeld: true };
-
-  const hold = await deps.recordServiceWideHold({ reason, placedAt: input.now ?? new Date() });
-  return { holdId: hold.id, placedAt: hold.placedAt, alreadyHeld: false };
+  const result = open
+    ? { holdId: open.id, placedAt: open.placedAt, alreadyHeld: true }
+    : await deps
+        .recordServiceWideHold({ reason, placedAt: input.now ?? new Date() })
+        .then((hold) => ({ holdId: hold.id, placedAt: hold.placedAt, alreadyHeld: false }));
+  await publishHoldCopy(deps);
+  return result;
 }
 
 /**
@@ -44,8 +50,27 @@ export async function liftServiceWideHold(
   input: { now?: Date } = {},
 ): Promise<{ holdId: string; placedAt: Date; liftedAt: Date }> {
   const lifted = await deps.liftServiceWideHold({ at: input.now ?? new Date() });
+  // Also when nothing was open: a copy left saying "held" is put right.
+  await publishHoldCopy(deps);
   if (!lifted?.liftedAt) throw new Error("No Service-Wide Hold is in force.");
   return { holdId: lifted.id, placedAt: lifted.placedAt, liftedAt: lifted.liftedAt };
+}
+
+/**
+ * The copy is written after the record, so a failure here leaves the record
+ * right and the proxy behind it. Running the same command again rewrites the
+ * copy without changing the record.
+ */
+async function publishHoldCopy(deps: ServiceWideHoldDependencies): Promise<void> {
+  try {
+    await deps.publishHoldCopy();
+  } catch (error) {
+    throw new Error(
+      `The hold record is updated, but the proxy's copy in Redis is not (${
+        error instanceof Error ? error.message : String(error)
+      }). Run the same command again.`,
+    );
+  }
 }
 
 const SERVICE_HOLD_USAGE = `Usage:

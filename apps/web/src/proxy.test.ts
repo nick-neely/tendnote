@@ -1,6 +1,17 @@
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
-import { describe, expect, it } from "vitest";
-import { config } from "./proxy";
+import { NextRequest } from "next/server";
+import { describe, expect, it, vi } from "vitest";
+import { config, proxy } from "./proxy";
+
+const { redis, holdRecord } = vi.hoisted(() => ({
+  redis: { get: vi.fn(async (_key: string): Promise<string | null> => null), eval: vi.fn() },
+  holdRecord: {
+    findCurrentServiceWideHold: vi.fn(async () => null),
+    isServiceWideHoldActive: vi.fn(async () => false),
+  },
+}));
+vi.mock("@/lib/cache/redis", () => ({ getRedis: () => redis }));
+vi.mock("@tendnote/db/queries/service-wide-hold", () => holdRecord);
 
 function proxyRuns(path: string): boolean {
   return unstable_doesMiddlewareMatch({ config, url: `https://app.tendnote.com${path}` });
@@ -40,5 +51,18 @@ describe("proxy matcher", () => {
     "/manifest.webmanifest",
   ])("skips the proxy for %s", (path) => {
     expect(proxyRuns(path)).toBe(false);
+  });
+});
+
+describe("proxy hold lookup", () => {
+  it("answers from the Redis copy of the hold, never waking the database (#775)", async () => {
+    vi.stubEnv("TENDNOTE_ADMISSION_MODE", "hosted");
+    redis.get.mockResolvedValue("held:hold_1");
+
+    const response = await proxy(new NextRequest("https://app.tendnote.com/"));
+
+    expect(response?.status).toBe(503);
+    expect(holdRecord.findCurrentServiceWideHold).not.toHaveBeenCalled();
+    expect(holdRecord.isServiceWideHoldActive).not.toHaveBeenCalled();
   });
 });

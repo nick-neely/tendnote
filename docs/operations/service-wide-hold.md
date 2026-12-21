@@ -25,9 +25,13 @@ The status page is hosted apart from the product and is never affected. It
 is how customers learn about the hold, through the
 [Service Notice](../../status/README.md).
 
-The hold is enforced by the proxy on hosted deployments only. Each app
-instance re-reads it at most every five seconds, so it takes effect and lifts
-within seconds of the record changing.
+The hold is enforced by the proxy on hosted deployments only. The proxy reads
+a Redis copy of the record that the hold command writes, so signed-out and
+crawler traffic never wakes the database
+([ADR 0271](../adr/0271-the-proxy-reads-the-service-wide-hold-from-a-redis-copy.md)).
+Each app instance re-reads the copy at most every five seconds, so the hold
+takes effect and lifts within seconds of the command. If Redis is down, the
+proxy reads the record instead.
 
 ## Trigger
 
@@ -40,7 +44,7 @@ Whenever scope is unknown, place the hold first and investigate after.
 1. **The Incident Record is open**, with the discovery time noted.
 2. **Production's environment is on hand.** From `apps/web`, run
    `vercel env pull .env.local --environment=production`. The command reads
-   `DATABASE_URL` from it.
+   `DATABASE_URL` and `REDIS_URL` from it.
 
 ## Steps
 
@@ -53,6 +57,8 @@ Whenever scope is unknown, place the hold first and investigate after.
 
    The command prints `holdId`, `placedAt`, and `alreadyHeld`. If
    `alreadyHeld` is `true`, a hold was already in force and is unchanged.
+   If it fails with "the proxy's copy in Redis is not" updated, the record
+   is written but the proxy has not seen it. Run the same command again.
 2. **Post a Service Notice** under the [Service Notice](service-notice.md)
    runbook. For example:
    "Tendnote is offline while we investigate a problem. Your next update
@@ -66,14 +72,17 @@ Whenever scope is unknown, place the hold first and investigate after.
    ```
 
    The command prints `holdId`, `placedAt`, and `liftedAt`. It fails with "No
-   Service-Wide Hold is in force." when nothing was held.
+   Service-Wide Hold is in force." when nothing was held, after clearing any
+   stale copy. A copy failure is reported as in step 1. Run it again.
 5. Update the Service Notice to say service is restored. Clear it once the
    incident no longer affects customers.
 
 ## Record produced
 
 One `service_wide_holds` row holds the reason and `placed_at`. The lift adds
-`lifted_at`. At most one hold is open at a time. No Stripe, session, or
+`lifted_at`. At most one hold is open at a time. The Redis key
+`tendnote:service-wide-hold` mirrors the row as `held:<holdId>` or
+`lifted:<holdId>`, and the hourly recovery pass repairs it if it drifts. No Stripe, session, or
 account record changes. Note the `holdId` in the Incident Record.
 
 ## Verification
@@ -95,3 +104,6 @@ are redelivered after the lift.
 A restore to a point before the hold brings back a database with no hold
 row. If the hold must outlast a [restore](restore.md), place it again on the
 restored branch before the swap, with `DATABASE_URL` set to that branch.
+Otherwise the Redis copy still says "held" after the swap. Run
+`service-hold lift` against the restored branch to clear it. It reports that
+no hold is in force.
