@@ -44,7 +44,7 @@ Run the smoke with `pnpm --filter @tendnote/web test -- vercel-queue.smoke`. It 
 
 ## Recovery And Inspection
 
-While a restore holds the Outbound Pause ([restore runbook](operations/restore.md)), the cron returns `{"status":"paused"}` without running anything, and every queue callback throws after authenticating, so the platform redelivers the message once outbound resumes. A [Service-Wide Hold](operations/service-wide-hold.md) does the same, with the cron returning `{"status":"held"}`, so export, deletion, and their alerts wait for the lift.
+While a restore holds the Outbound Pause ([restore runbook](operations/restore.md)), the cron returns `{"status":"paused"}` without running anything, and every queue callback throws after authenticating, so the platform redelivers the message once outbound resumes. A [Service-Wide Hold](operations/service-wide-hold.md) does the same, with the cron returning `{"status":"held"}`, so export, deletion, and their alerts wait for the lift. Before either check, a hosted pass compares the proxy's Redis copy of the hold with the record and repairs a copy that drifted, logging `service_wide_hold.copy_repaired` ([ADR 0271](adr/0271-the-proxy-reads-the-service-wide-hold-from-a-redis-copy.md)).
 
 Extraction and Action extraction claims expire after fifteen minutes, longer than the hosted function execution limit. The next bounded backfill or queue delivery atomically reclaims an expired `running` job, incrementing its attempt count and replacing `claimed_at`; a live claim and a terminal job remain untouched. Legacy running rows without `claimed_at` use `updated_at` as the lease start. This repairs abandoned claims without a manual production-data reset.
 

@@ -171,6 +171,15 @@ describe("background-jobs recovery cron route", () => {
     expect(reconcileHoldCopy).toHaveBeenCalledOnce();
   });
 
+  it("leaves the hold copy alone on a self-hosted deployment, whose proxy never reads it", async () => {
+    vi.stubEnv("CRON_SECRET", SECRET);
+    vi.stubEnv("TENDNOTE_ADMISSION_MODE", "self-hosted");
+
+    await GET(request(`Bearer ${SECRET}`));
+
+    expect(reconcileHoldCopy).not.toHaveBeenCalled();
+  });
+
   it("runs the pass when the hold copy cannot be repaired", async () => {
     vi.stubEnv("CRON_SECRET", SECRET);
     reconcileHoldCopy.mockRejectedValueOnce(new Error("connection refused"));

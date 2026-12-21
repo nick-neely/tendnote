@@ -269,7 +269,21 @@ The times below are examples. Use the restore date in branch names.
     ```
 
     Production keeps its connection string, so deployments pick up the restored
-    data without a redeploy. Then, against production:
+    data without a redeploy. The proxy's copy of the Service-Wide Hold still
+    reflects the old data, so rewrite it from the restored record right away,
+    with `REDIS_URL` from the production environment. If the product should
+    stay offline, run:
+
+    ```sh
+    DATABASE_URL=$PROD_URL pnpm --filter @tendnote/web service-hold place <reason>
+    ```
+
+    It reports `alreadyHeld: true` when the restored record already has the
+    hold. Otherwise run `service-hold lift` the same way. When the restored
+    record has no open hold, it reports "No Service-Wide Hold is in force."
+    after clearing the copy. If the command fails because the database is
+    read-only, run `resume-writes` against `PROD_URL` and run it again. Then,
+    against production:
 
     ```sh
     DATABASE_URL=$PROD_URL pnpm --filter @tendnote/web restore invalidate-sessions
@@ -279,19 +293,6 @@ The times below are examples. Use the restore date in branch names.
     If `the database accepts writes` fails, run `resume-writes` against
     `PROD_URL` and verify again. Sign in as the operator and confirm the data is
     as of the restore point.
-
-    The proxy's copy of the Service-Wide Hold still reflects the old data.
-    Rewrite it from the restored record, with `REDIS_URL` from the production
-    environment. If the product should stay offline, run:
-
-    ```sh
-    DATABASE_URL=$PROD_URL pnpm --filter @tendnote/web service-hold place <reason>
-    ```
-
-    It reports `alreadyHeld: true` when the restored record already has the
-    hold. Otherwise run `service-hold lift` the same way. When the restored
-    record has no open hold, it reports "No Service-Wide Hold is in force."
-    after clearing the copy.
 
 11. **Re-enable outbound.**
 

@@ -83,7 +83,7 @@ One `service_wide_holds` row holds the reason and `placed_at`. The lift adds
 `lifted_at`. At most one hold is open at a time. The Redis key
 `tendnote:service-wide-hold:<database>` mirrors the row as `held:<holdId>`,
 `lifted:<holdId>`, or `none` before any hold. `<database>` is the database's
-host and name, so a Preview with its own database has its own copy. The
+host, port and name, so a Preview with its own database has its own copy. The
 hourly recovery pass repairs a copy that drifts. No Stripe, session, or
 account record changes. Note the `holdId` in the Incident Record.
 
@@ -96,6 +96,9 @@ account record changes. Note the `holdId` in the Incident Record.
 - On the next cron pass, the cron log shows `{"status":"held"}`.
 - After the lift, wait ten seconds and confirm the app loads. The next cron
   pass runs in full and catches up on waiting deletions and exports.
+- If the app is not in the state the command reported, for example after two
+  hold commands ran at once, run the intended command again. It rewrites the
+  proxy's copy from the record.
 
 ## Rollback
 

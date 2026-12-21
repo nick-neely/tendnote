@@ -45,7 +45,11 @@ const COPY_READ_TIMEOUT_MS = 500;
  * record, and each recovery pass repairs a copy that drifted from it.
  */
 export function createServiceHoldCopy(input: {
-  key: string;
+  /**
+   * Named on first use, not at load: the proxy module loads on every
+   * deployment, and a self-hosted one never reads the hold.
+   */
+  key: () => string;
   store: HoldCopyStore;
   readRecord: () => Promise<ServiceWideHold | null>;
   logger?: Pick<Console, "error">;
@@ -66,7 +70,7 @@ export function createServiceHoldCopy(input: {
     async isHeld(): Promise<boolean> {
       let copy: string | null;
       try {
-        copy = await withTimeout(store.get(key), copyReadTimeoutMs);
+        copy = await withTimeout(store.get(key()), copyReadTimeoutMs);
       } catch (error) {
         logFailure("service_wide_hold.copy_read_failed")(error);
         return isHeldCopy(copyOf(await readRecord()));
@@ -75,7 +79,7 @@ export function createServiceHoldCopy(input: {
 
       const fromRecord = copyOf(await readRecord());
       await store
-        .replace(key, null, fromRecord)
+        .replace(key(), null, fromRecord)
         .catch(logFailure("service_wide_hold.copy_seed_failed"));
       return isHeldCopy(fromRecord);
     },
@@ -85,15 +89,15 @@ export function createServiceHoldCopy(input: {
      * when a hold command changed it meanwhile.
      */
     async reconcile(): Promise<"current" | "repaired" | "superseded"> {
-      const copy = await store.get(key);
+      const copy = await store.get(key());
       const fromRecord = copyOf(await readRecord());
       if (copy === fromRecord) return "current";
-      return (await store.replace(key, copy, fromRecord)) ? "repaired" : "superseded";
+      return (await store.replace(key(), copy, fromRecord)) ? "repaired" : "superseded";
     },
 
     /** Writes the record's state over the copy: the hold command's last step. */
     async publish(): Promise<void> {
-      await store.set(key, copyOf(await readRecord()));
+      await store.set(key(), copyOf(await readRecord()));
     },
   };
 }

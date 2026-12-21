@@ -29,7 +29,7 @@ function holdCopy(
   copyReadTimeoutMs?: number,
 ) {
   const readRecord = typeof record === "function" ? record : async () => record;
-  return createServiceHoldCopy({ key: KEY, store, readRecord, copyReadTimeoutMs });
+  return createServiceHoldCopy({ key: () => KEY, store, readRecord, copyReadTimeoutMs });
 }
 
 /** The operator's command lands while a reader is between its two steps. */

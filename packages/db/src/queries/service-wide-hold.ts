@@ -32,6 +32,8 @@ export async function findCurrentServiceWideHold(): Promise<ServiceWideHold | nu
   const [row] = await getDb()
     .select(holdColumns)
     .from(serviceWideHolds)
+    // `placed_at` comes from the operator's clock, so the open hold must win
+    // even if its time sorts before an older, lifted one.
     .orderBy(sql`${serviceWideHolds.liftedAt} is null desc`, desc(serviceWideHolds.placedAt))
     .limit(1);
   return row ?? null;

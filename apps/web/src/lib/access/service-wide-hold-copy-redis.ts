@@ -18,9 +18,7 @@ end
 return 0`;
 
 /** The copy's store on the Redis that already holds the app's sessions. */
-export function redisHoldCopyStore(
-  redis: () => Pick<Redis, "get" | "set" | "eval">,
-): HoldCopyStore {
+function redisHoldCopyStore(redis: () => Pick<Redis, "get" | "set" | "eval">): HoldCopyStore {
   return {
     get: (key) => redis().get(key),
     async set(key, value) {
@@ -35,7 +33,7 @@ export function redisHoldCopyStore(
 
 /** The Service-Wide Hold copy the proxy, the hold command, and the recovery pass share. */
 export const serviceHoldCopy = createServiceHoldCopy({
-  key: serviceHoldCopyKey(databaseIdentity()),
+  key: () => serviceHoldCopyKey(databaseIdentity()),
   store: redisHoldCopyStore(getRedis),
   readRecord: findCurrentServiceWideHold,
   logger: console,

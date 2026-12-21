@@ -94,7 +94,7 @@ describe("liftServiceWideHold", () => {
 });
 
 describe("the proxy's copy", () => {
-  it("is written after the record on place and lift, so the proxy follows within seconds", async () => {
+  it("is written after the record on place and lift", async () => {
     const { copy, deps } = holdRecords();
 
     await placeServiceWideHold(deps, { reason: "incident", now: PLACED });
