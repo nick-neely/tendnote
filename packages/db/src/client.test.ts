@@ -28,6 +28,8 @@ describe("databaseIdentity", () => {
     ["postgres://app@ep-quiet-1.us-east-1.aws.neon.tech/neondb?sslmode=require"],
     ["postgres://other@ep-quiet-1-pooler.us-east-1.aws.neon.tech/neondb"],
     ["postgresql://app@EP-Quiet-1.us-east-1.aws.neon.tech:5432/neondb"],
+    // The driver connects to a `database` parameter over the path's name.
+    ["postgres://app@ep-quiet-1.us-east-1.aws.neon.tech/postgres?database=neondb"],
   ])("names the same database for %s", (url) => {
     expect(databaseIdentity(url)).toBe("ep-quiet-1.us-east-1.aws.neon.tech/neondb");
   });

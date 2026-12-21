@@ -168,6 +168,7 @@ describe("background-jobs recovery cron route", () => {
   it("leaves the hold copy alone on a self-hosted deployment, whose proxy never reads it", async () => {
     vi.stubEnv("CRON_SECRET", SECRET);
     vi.stubEnv("TENDNOTE_ADMISSION_MODE", "self-hosted");
+    vi.stubEnv("TENDNOTE_SELF_HOSTED_BOOTSTRAP_OWNER_EMAIL", "owner@example.test");
 
     await GET(request(`Bearer ${SECRET}`));
 

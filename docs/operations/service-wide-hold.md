@@ -58,7 +58,9 @@ Whenever scope is unknown, place the hold first and investigate after.
    The command prints `holdId`, `placedAt`, and `alreadyHeld`. If
    `alreadyHeld` is `true`, a hold was already in force and is unchanged.
    If it fails with "the proxy's copy in Redis is not" updated, the record
-   is written but the proxy has not seen it. Run the same command again.
+   is written but the proxy has not seen it. Run
+   `pnpm --filter @tendnote/web service-hold sync`, which rewrites the copy
+   from the record without placing or lifting anything.
 2. **Post a Service Notice** under the [Service Notice](service-notice.md)
    runbook. For example:
    "Tendnote is offline while we investigate a problem. Your next update
@@ -73,7 +75,7 @@ Whenever scope is unknown, place the hold first and investigate after.
 
    The command prints `holdId`, `placedAt`, and `liftedAt`. It fails with "No
    Service-Wide Hold is in force." when nothing was held, after clearing any
-   stale copy. A copy failure is reported as in step 1. Run it again.
+   stale copy. A copy failure is reported as in step 1. Run `sync` as there.
 5. Update the Service Notice to say service is restored. Clear it once the
    incident no longer affects customers.
 
@@ -97,8 +99,9 @@ account record changes. Note the `holdId` in the Incident Record.
 - On the next cron pass, the cron log shows `{"status":"held"}`.
 - After the lift, wait ten seconds and confirm the app loads. The next cron
   pass runs in full and catches up on waiting deletions and exports.
-- If the app is not in the state the command reported, run the intended
-  command again. It brings the proxy's copy in line with the record.
+- If the app is not in the state the command reported, or the command stopped
+  before printing its result, run `service-hold sync`. It brings the proxy's
+  copy in line with the record.
 
 ## Rollback
 
@@ -110,5 +113,5 @@ A restore to a point before the hold brings back a database with no hold
 row. If the hold must outlast a [restore](restore.md), place it again on the
 restored branch before the swap, with `DATABASE_URL` set to that branch.
 Either way, the Redis copy still reflects the old data after the swap. The
-[restore runbook](restore.md) rewrites it with `service-hold place` or
-`lift` against production.
+[restore runbook](restore.md) rewrites it with `service-hold sync` against
+production.

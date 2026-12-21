@@ -59,8 +59,9 @@ export async function liftServiceWideHold(
 
 /**
  * The copy is written after the record, so a failure here leaves the record
- * right and the proxy behind it. Running the same command again rewrites the
- * copy without changing the record.
+ * right and the proxy behind it. The operator is sent to `sync`, not to the
+ * same command again: by then another operator may have placed or lifted a
+ * hold, and repeating a place or lift would undo that decision.
  */
 async function publishCopyOrExplain(deps: ServiceWideHoldDependencies): Promise<void> {
   try {
@@ -69,14 +70,28 @@ async function publishCopyOrExplain(deps: ServiceWideHoldDependencies): Promise<
     throw new Error(
       `The hold record is updated, but the proxy's copy in Redis is not (${
         error instanceof Error ? error.message : String(error)
-      }). Run the same command again.`,
+      }). Run \`service-hold sync\` to rewrite the copy from the record.`,
     );
   }
 }
 
+/**
+ * Rewrite the proxy's copy from the record, placing and lifting nothing: the
+ * repair after a copy write failed or a command was interrupted, and the step
+ * after a database restore. Only reads the record, so it also works on a
+ * database that is read-only.
+ */
+async function syncServiceWideHoldCopy(
+  deps: ServiceWideHoldDependencies,
+): Promise<{ copy: "rewritten" }> {
+  await publishCopyOrExplain(deps);
+  return { copy: "rewritten" };
+}
+
 const SERVICE_HOLD_USAGE = `Usage:
   service-hold place <reason>
-  service-hold lift`;
+  service-hold lift
+  service-hold sync`;
 
 /** One hold command from the CLI's arguments; anything else is refused with the usage. */
 export function runServiceHoldCommand(
@@ -87,5 +102,6 @@ export function runServiceHoldCommand(
     return placeServiceWideHold(deps, { reason: rest.join(" ") });
   }
   if (action === "lift" && rest.length === 0) return liftServiceWideHold(deps);
+  if (action === "sync" && rest.length === 0) return syncServiceWideHoldCopy(deps);
   return Promise.reject(new Error(SERVICE_HOLD_USAGE));
 }

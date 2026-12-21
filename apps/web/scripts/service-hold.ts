@@ -13,9 +13,11 @@ import { printOutcome } from "./print-outcome";
  *
  *   pnpm --filter @tendnote/web service-hold place <reason>
  *   pnpm --filter @tendnote/web service-hold lift
+ *   pnpm --filter @tendnote/web service-hold sync
  *
- * Each writes its audited record, then the proxy's Redis copy of it (ADR 0271),
- * and prints the outcome. Nothing else is touched: the proxy reads the copy,
+ * Place and lift write the audited record, then the proxy's Redis copy of it
+ * (ADR 0271); sync rewrites only the copy from the record. Each prints the
+ * outcome. Nothing else is touched: the proxy reads the copy,
  * and the cron and the queue consumers read the record.
  */
 printOutcome(

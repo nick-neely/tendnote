@@ -40,7 +40,9 @@ ADR 0262's five-second reuse and 1.5-second read budget around this read.
 **The record stays the source.** `service-hold place` and `lift` write the row
 first and then bring the copy in line with it, including when the hold was
 already open or nothing was open. A failed copy write makes the command fail
-with an instruction to run it again. The recovery cron and every queue
+and points to `service-hold sync`, which rewrites the copy from the row and
+places or lifts nothing, so the repair cannot undo another operator's newer
+command. The recovery cron and every queue
 consumer still read the row.
 
 **No write overwrites a newer state.** Every writer reads the copy, then the
@@ -72,12 +74,15 @@ pass.
   answers, as ADR 0262 already allows.
 - A copy wrongly saying "not held" while the row is open is repaired by the
   next recovery pass, at most about an hour later. A copy wrongly saying
-  "held" keeps the cron route behind the proxy, so only the hold command
-  repairs it. Either follows a command that reported a failed copy write,
-  and the runbook has the operator rerun the command.
+  "held" keeps the cron route behind the proxy, so only `service-hold sync`
+  repairs it. Either follows a command that reported a failed copy write or
+  stopped between the row and the copy, and the runbook has the operator
+  run `sync`. A lift whose copy write never landed therefore keeps the
+  product offline until someone notices, where ADR 0262's proxy saw the
+  lift on its next read.
 - A restore, or its rollback, keeps production's connection string, so the
   copy still reflects the replaced data after the swap. The
-  [restore runbook](../operations/restore.md) rewrites it with the hold
-  command after each swap.
+  [restore runbook](../operations/restore.md) rewrites it with `service-hold sync`
+  after each swap.
 - Losing the copy, for example to eviction, costs one database read per
   instance until it is seeded again.

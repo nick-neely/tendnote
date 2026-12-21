@@ -271,19 +271,16 @@ The times below are examples. Use the restore date in branch names.
     Production keeps its connection string, so deployments pick up the restored
     data without a redeploy. The proxy's copy of the Service-Wide Hold still
     reflects the old data, so rewrite it from the restored record right away,
-    with `REDIS_URL` from the production environment. If the product should
-    stay offline, run:
+    with `REDIS_URL` from the production environment. It only reads the
+    record, so it works while the database is still read-only:
 
     ```sh
-    DATABASE_URL=$PROD_URL pnpm --filter @tendnote/web service-hold place <reason>
+    DATABASE_URL=$PROD_URL pnpm --filter @tendnote/web service-hold sync
     ```
 
-    It reports `alreadyHeld: true` when the restored record already has the
-    hold. Otherwise run `service-hold lift` the same way. When the restored
-    record has no open hold, it reports "No Service-Wide Hold is in force."
-    after clearing the copy. If the command fails because the database is
-    read-only, run `resume-writes` against `PROD_URL` and run it again. Then,
-    against production:
+    If the product should stay offline and the restored record has no open
+    hold, place it now with `service-hold place <reason>` the same way, after
+    `resume-writes` if the database is read-only. Then, against production:
 
     ```sh
     DATABASE_URL=$PROD_URL pnpm --filter @tendnote/web restore invalidate-sessions
@@ -338,7 +335,7 @@ and counts, not content.
 - **After the swap:** restore production from `production_old_2026-10-04` with
   the same `neon branches restore` command and a new `--preserve-under-name`.
   Then, against `PROD_URL`, run `resume-writes`, rewrite the Service-Wide Hold
-  copy with `service-hold place` or `lift` as in step 10, and run
+  copy with `service-hold sync` as in step 10, and run
   `invalidate-sessions` and `resume-outbound`. Every restore surface is then deleted under step 12's
   rule.
 - **After outbound resumes:** emails, exports, and reminders already sent cannot
