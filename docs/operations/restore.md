@@ -337,8 +337,9 @@ and counts, not content.
   Sessions invalidated in step 8 stay signed out, which is harmless.
 - **After the swap:** restore production from `production_old_2026-10-04` with
   the same `neon branches restore` command and a new `--preserve-under-name`.
-  Then, against `PROD_URL`, run `resume-writes`, `invalidate-sessions`, and
-  `resume-outbound`. Every restore surface is then deleted under step 12's
+  Then, against `PROD_URL`, run `resume-writes`, rewrite the Service-Wide Hold
+  copy with `service-hold place` or `lift` as in step 10, and run
+  `invalidate-sessions` and `resume-outbound`. Every restore surface is then deleted under step 12's
   rule.
 - **After outbound resumes:** emails, exports, and reminders already sent cannot
   be recalled. Fix forward.

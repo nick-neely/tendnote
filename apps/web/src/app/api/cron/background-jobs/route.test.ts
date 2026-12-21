@@ -157,18 +157,12 @@ describe("background-jobs recovery cron route", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ status: "held" });
+    // The proxy's copy is still repaired, since a pass that stands down
+    // otherwise skips it.
+    expect(reconcileHoldCopy).toHaveBeenCalledOnce();
     expect(reconcileStripe).not.toHaveBeenCalled();
     expect(runBackgroundJobRecovery).not.toHaveBeenCalled();
     expect(carryOutRetentionDeadlines).not.toHaveBeenCalled();
-  });
-
-  it("repairs the proxy's hold copy before a Service-Wide Hold stands the pass down", async () => {
-    vi.stubEnv("CRON_SECRET", SECRET);
-    isServiceWideHoldActive.mockResolvedValueOnce(true);
-
-    await GET(request(`Bearer ${SECRET}`));
-
-    expect(reconcileHoldCopy).toHaveBeenCalledOnce();
   });
 
   it("leaves the hold copy alone on a self-hosted deployment, whose proxy never reads it", async () => {

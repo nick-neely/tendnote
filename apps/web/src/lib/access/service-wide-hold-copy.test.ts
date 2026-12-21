@@ -7,7 +7,10 @@ const PLACED = new Date("2026-12-21T12:00:00.000Z");
 const OPEN: ServiceWideHold = { id: "hold_2", placedAt: PLACED, liftedAt: null };
 const LIFTED: ServiceWideHold = { id: "hold_1", placedAt: PLACED, liftedAt: PLACED };
 
-function memoryStore(initial: string | null): HoldCopyStore & { value: () => string | null } {
+function memoryStore(initial: string | null): HoldCopyStore & {
+  value: () => string | null;
+  set: (key: string, next: string) => Promise<void>;
+} {
   let value = initial;
   return {
     value: () => value,
@@ -26,14 +29,17 @@ function memoryStore(initial: string | null): HoldCopyStore & { value: () => str
 function holdCopy(
   store: HoldCopyStore,
   record: ServiceWideHold | null | (() => Promise<ServiceWideHold | null>),
-  copyReadTimeoutMs?: number,
+  timeouts: { copyReadTimeoutMs?: number; copySyncTimeoutMs?: number } = {},
 ) {
   const readRecord = typeof record === "function" ? record : async () => record;
-  return createServiceHoldCopy({ key: () => KEY, store, readRecord, copyReadTimeoutMs });
+  return createServiceHoldCopy({ key: () => KEY, store, readRecord, ...timeouts });
 }
 
 /** The operator's command lands while a reader is between its two steps. */
-function commandLandsDuringRecordRead(store: HoldCopyStore, staleRecord: ServiceWideHold) {
+function commandLandsDuringRecordRead(
+  store: ReturnType<typeof memoryStore>,
+  staleRecord: ServiceWideHold,
+) {
   return async () => {
     await store.set(KEY, "held:hold_2");
     return staleRecord;
@@ -57,6 +63,13 @@ describe("isHeld", () => {
     expect(store.value()).toBe("held:hold_2");
   });
 
+  it("answers from the record without waiting on a stalled seed write", async () => {
+    const store = memoryStore(null);
+    store.replace = () => new Promise(() => undefined);
+
+    await expect(holdCopy(store, OPEN).isHeld()).resolves.toBe(true);
+  }, 1_000);
+
   it("asks the record when Redis cannot answer, so a lost copy never opens a held product", async () => {
     const store = memoryStore("lifted:hold_1");
     store.get = async () => {
@@ -70,7 +83,7 @@ describe("isHeld", () => {
     const store = memoryStore("lifted:hold_1");
     store.get = () => new Promise(() => undefined);
 
-    await expect(holdCopy(store, OPEN, 5).isHeld()).resolves.toBe(true);
+    await expect(holdCopy(store, OPEN, { copyReadTimeoutMs: 5 }).isHeld()).resolves.toBe(true);
   }, 1_000);
 });
 
@@ -101,4 +114,32 @@ describe("publish", () => {
 
     expect(store.value()).toBe("lifted:hold_2");
   });
+
+  it("never leaves an older command's state over a newer one's", async () => {
+    // A place reads its record, then a lift of that hold commits and
+    // publishes before the place's write lands.
+    const store = memoryStore("none");
+    let record: ServiceWideHold = OPEN;
+    const copy = holdCopy(store, async () => {
+      const read = record;
+      if (record === OPEN) {
+        record = { ...OPEN, liftedAt: PLACED };
+        await store.set(KEY, "lifted:hold_2");
+      }
+      return read;
+    });
+
+    await copy.publish();
+
+    expect(store.value()).toBe("lifted:hold_2");
+  });
+});
+
+describe("reconcile deadline", () => {
+  it("gives up on a Redis that never answers, so the recovery pass goes on", async () => {
+    const store = memoryStore("held:hold_2");
+    store.get = () => new Promise(() => undefined);
+
+    await expect(holdCopy(store, OPEN, { copySyncTimeoutMs: 5 }).reconcile()).rejects.toThrow();
+  }, 1_000);
 });

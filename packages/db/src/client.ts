@@ -28,13 +28,14 @@ function getDatabaseUrl() {
 /**
  * Which database a connection string reaches: host, port and database name.
  * Credentials and options are left out, the host is lowercased, the default
- * port 5432 is dropped, and so is Neon's `-pooler` host suffix. A rotated
- * password, or the pooled versus direct string from Vercel or the Neon CLI,
- * then names the same database.
+ * port 5432 is dropped, and so is the `-pooler` suffix of a Neon host. A
+ * rotated password, or the pooled versus direct string from Vercel or the Neon
+ * CLI, then names the same database.
  */
 export function databaseIdentity(url: string = getDatabaseUrl()): string {
   const { hostname, port, pathname } = new URL(url);
-  const host = hostname.toLowerCase().replace(/^([^.]+)-pooler\./, "$1.");
+  const lower = hostname.toLowerCase();
+  const host = lower.endsWith(".neon.tech") ? lower.replace(/^([^.]+)-pooler\./, "$1.") : lower;
   return `${host}${port && port !== "5432" ? `:${port}` : ""}${pathname}`;
 }
 

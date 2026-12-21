@@ -37,21 +37,24 @@ one Redis but not one database, so each keeps its own copy. The proxy keeps
 ADR 0262's five-second reuse and 1.5-second read budget around this read.
 
 **The record stays the source.** `service-hold place` and `lift` write the row
-first and then overwrite the copy from the record, including when the hold
-was already open or nothing was open. A failed copy write makes the command
-fail with an instruction to run it again. The recovery cron and every queue
+first and then bring the copy in line with it, including when the hold was
+already open or nothing was open. A failed copy write makes the command fail
+with an instruction to run it again. The recovery cron and every queue
 consumer still read the row.
 
-**Writes other than the hold command never overwrite a newer state.** With no
-copy, the proxy reads the row and seeds the copy only if it is still absent.
-Each recovery pass compares the copy with the row and replaces it only if it
-still holds the value the pass read first. Both use one compare-and-set
-script. Because each value names its hold, a place or lift that lands in
+**No write overwrites a newer state.** Every writer reads the copy, then the
+row, and replaces the copy only if it still holds the value read first, using
+one compare-and-set script. With no copy, the proxy seeds it this way without
+waiting for the write. Each recovery pass repairs a drifted copy this way. The
+hold command does the same and starts over when another writer got there
+first. Because each value names its hold, a place or lift that lands in
 between changes the value, and the stale write is refused.
 
 **When Redis does not answer within 500 milliseconds, the row decides.** An
 unreachable Redis makes the client retry for longer than the proxy's whole
-budget, which would otherwise keep a stale "not held" answer.
+budget, which would otherwise keep a stale "not held" answer. A repair gives
+up after five seconds, so an unresponsive Redis cannot hold up the recovery
+pass.
 
 ## Consequences
 
@@ -65,12 +68,11 @@ budget, which would otherwise keep a stale "not held" answer.
 - A copy wrongly saying "not held" while the row is open is repaired by the
   next recovery pass, at most about an hour later. A copy wrongly saying
   "held" keeps the cron route behind the proxy, so only the hold command
-  repairs it. Either can follow a command that reported a failed copy write
-  or two hold commands run at once; the runbook has the operator rerun the
-  command.
-- A restore keeps production's connection string, so the copy still
-  reflects the old data after the swap. The
+  repairs it. Either follows a command that reported a failed copy write,
+  and the runbook has the operator rerun the command.
+- A restore, or its rollback, keeps production's connection string, so the
+  copy still reflects the replaced data after the swap. The
   [restore runbook](../operations/restore.md) rewrites it with the hold
-  command.
+  command after each swap.
 - Losing the copy, for example to eviction, costs one database read per
   instance until it is seeded again.

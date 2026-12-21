@@ -18,12 +18,9 @@ end
 return 0`;
 
 /** The copy's store on the Redis that already holds the app's sessions. */
-function redisHoldCopyStore(redis: () => Pick<Redis, "get" | "set" | "eval">): HoldCopyStore {
+function redisHoldCopyStore(redis: () => Pick<Redis, "get" | "eval">): HoldCopyStore {
   return {
     get: (key) => redis().get(key),
-    async set(key, value) {
-      await redis().set(key, value);
-    },
     // Every copy value is non-empty, so "" stands for an absent key.
     async replace(key, expected, next) {
       return (await redis().eval(REPLACE_IF_UNCHANGED, 1, key, expected ?? "", next)) === 1;

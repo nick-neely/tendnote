@@ -39,5 +39,9 @@ describe("databaseIdentity", () => {
     expect(databaseIdentity("postgres://u:p@localhost:55432/tendnote_preview")).toBe(
       "localhost:55432/tendnote_preview",
     );
+    // Only Neon's pooled endpoints share a database with their direct host.
+    expect(databaseIdentity("postgres://u:p@db-pooler.example.test/app")).toBe(
+      "db-pooler.example.test/app",
+    );
   });
 });

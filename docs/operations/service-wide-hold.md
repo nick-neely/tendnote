@@ -96,9 +96,8 @@ account record changes. Note the `holdId` in the Incident Record.
 - On the next cron pass, the cron log shows `{"status":"held"}`.
 - After the lift, wait ten seconds and confirm the app loads. The next cron
   pass runs in full and catches up on waiting deletions and exports.
-- If the app is not in the state the command reported, for example after two
-  hold commands ran at once, run the intended command again. It rewrites the
-  proxy's copy from the record.
+- If the app is not in the state the command reported, run the intended
+  command again. It brings the proxy's copy in line with the record.
 
 ## Rollback
 
