@@ -10,10 +10,10 @@ import { renderServiceHoldPage } from "./service-wide-hold-page";
  */
 const HELD_EXEMPT_PATH = "/api/stripe/webhook";
 
-/** How long one instance trusts its last read before asking the database again. */
+/** How long one instance trusts its last read before reading the hold again. */
 export const SERVICE_HOLD_REREAD_MS = 5_000;
 
-/** A read slower than this keeps the last answer, so a slow database never stalls every request. */
+/** A read slower than this keeps the last answer, so a slow store never stalls every request. */
 const READ_TIMEOUT_MS = 1_500;
 
 /** When a held client should try again. */
@@ -59,7 +59,8 @@ export function createServiceHoldCheck(input: {
   };
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+/** Rejects when `promise` has not settled within `ms`. */
+export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`No answer within ${ms}ms.`)), ms);

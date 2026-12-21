@@ -12,7 +12,12 @@ const LIFTED = new Date("2026-10-04T15:00:00.000Z");
 
 function holdRecords() {
   const holds: (ServiceWideHold & { reason: string })[] = [];
+  // What the proxy's Redis copy would say: whether a hold was open when written.
+  const copy = { held: null as boolean | null };
   const deps: ServiceWideHoldDependencies = {
+    publishHoldCopy: async () => {
+      copy.held = holds.some((hold) => !hold.liftedAt);
+    },
     findOpenServiceWideHold: async () => holds.find((hold) => !hold.liftedAt) ?? null,
     recordServiceWideHold: async ({ reason, placedAt }) => {
       const hold = { id: `hold_${holds.length + 1}`, reason, placedAt, liftedAt: null };
@@ -26,7 +31,7 @@ function holdRecords() {
       return open;
     },
   };
-  return { holds, deps };
+  return { holds, copy, deps };
 }
 
 describe("placeServiceWideHold", () => {
@@ -88,6 +93,44 @@ describe("liftServiceWideHold", () => {
   });
 });
 
+describe("the proxy's copy", () => {
+  it("is written after the record on place and lift", async () => {
+    const { copy, deps } = holdRecords();
+
+    await placeServiceWideHold(deps, { reason: "incident", now: PLACED });
+    expect(copy.held).toBe(true);
+
+    await liftServiceWideHold(deps, { now: LIFTED });
+    expect(copy.held).toBe(false);
+  });
+
+  it("is rewritten by a repeated place or a lift with nothing open, repairing a stale copy", async () => {
+    const { copy, deps } = holdRecords();
+    await placeServiceWideHold(deps, { reason: "incident", now: PLACED });
+    copy.held = false;
+
+    await placeServiceWideHold(deps, { reason: "again" });
+    expect(copy.held).toBe(true);
+
+    await liftServiceWideHold(deps, { now: LIFTED });
+    copy.held = true;
+    await expect(liftServiceWideHold(deps)).rejects.toThrow(/No Service-Wide Hold/);
+    expect(copy.held).toBe(false);
+  });
+
+  it("names a copy that could not be written, and the command that rewrites only the copy", async () => {
+    const { holds, deps } = holdRecords();
+    deps.publishHoldCopy = async () => {
+      throw new Error("connection refused");
+    };
+
+    await expect(placeServiceWideHold(deps, { reason: "incident", now: PLACED })).rejects.toThrow(
+      /record is updated.*proxy's copy.*connection refused.*service-hold sync/s,
+    );
+    expect(holds).toHaveLength(1);
+  });
+});
+
 describe("runServiceHoldCommand", () => {
   it("places a hold with the remaining words as its reason, and lifts it", async () => {
     const { holds, deps } = holdRecords();
@@ -99,7 +142,19 @@ describe("runServiceHoldCommand", () => {
     expect(holds[0]?.liftedAt).toBeInstanceOf(Date);
   });
 
-  it.each([[[]], [["place"]], [["lift", "now"]], [["pause", "reason"]]])(
+  it("rewrites the copy from the record without placing or lifting anything", async () => {
+    const { holds, copy, deps } = holdRecords();
+    await placeServiceWideHold(deps, { reason: "incident", now: PLACED });
+    copy.held = false;
+
+    await runServiceHoldCommand(deps, ["sync"]);
+
+    expect(copy.held).toBe(true);
+    expect(holds).toHaveLength(1);
+    expect(holds[0]?.liftedAt).toBeNull();
+  });
+
+  it.each([[[]], [["place"]], [["lift", "now"]], [["pause", "reason"]], [["sync", "now"]]])(
     "refuses %j with the usage",
     async (args) => {
       const { holds, deps } = holdRecords();

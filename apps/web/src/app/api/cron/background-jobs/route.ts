@@ -13,6 +13,7 @@ import { BACKGROUND_PASS_INTERVAL_MS } from "@tendnote/domain/background-pass";
 import { type NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { carryOutRetentionDeadlines } from "@/lib/access/account-retention";
+import { serviceHoldCopy } from "@/lib/access/service-wide-hold-copy-redis";
 import { settleStage } from "@/lib/background-jobs/failure-observability";
 import { runBackgroundJobRecovery } from "@/lib/background-jobs/recovery";
 import { paidAccessProjection } from "@/lib/billing/paid-access-projection";
@@ -105,6 +106,20 @@ function isAuthorized(request: NextRequest) {
 export async function GET(request: NextRequest) {
   if (!isAuthorized(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // The hosted proxy reads the hold from its Redis copy (ADR 0271). Each pass
+  // puts a copy that drifted from the record right, first, so a pause or hold
+  // below cannot skip it. A copy wrongly saying "held" never gets here, since
+  // the proxy refuses this route; rerunning the hold command repairs that one.
+  if (parseAdmissionPolicy().mode === "hosted") {
+    const holdCopy = await serviceHoldCopy.reconcile().catch((error: unknown) => {
+      console.error("service_wide_hold.copy_reconcile_failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+    // A repair means a copy write was lost or a restore changed the record.
+    if (holdCopy === "repaired") console.warn("service_wide_hold.copy_repaired");
   }
 
   // A restore holds every pass until the operator resumes outbound (#623). A

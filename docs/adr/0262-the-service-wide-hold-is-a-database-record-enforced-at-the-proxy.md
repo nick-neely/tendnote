@@ -3,6 +3,8 @@
 Status: Accepted in the October 4, 2026 implementation of issue #634.
 [ADR 0270](0270-robots-txt-is-served-without-the-proxy.md) later took robots.txt
 out of the proxy, so it also answers during a hold.
+[ADR 0271](0271-the-proxy-reads-the-service-wide-hold-from-a-redis-copy.md)
+later moved the proxy's read to a Redis copy of the record.
 
 ## Context
 

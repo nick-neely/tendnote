@@ -1,5 +1,6 @@
 import { operatorActionDependencies } from "@/lib/billing/operator-action-wiring";
 import { runOperatorCommand } from "@/lib/billing/operator-actions";
+import { printOutcome } from "./print-outcome";
 
 /**
  * The Operator Actions there is no admin UI for (#617), run by the operator
@@ -23,13 +24,4 @@ import { runOperatorCommand } from "@/lib/billing/operator-actions";
  * overlapped, and a termination first stops the renewal. Running one again
  * after a failure resumes it.
  */
-runOperatorCommand(operatorActionDependencies, process.argv.slice(2)).then(
-  (result) => {
-    console.log(JSON.stringify(result, null, 2));
-    process.exit(0);
-  },
-  (error: unknown) => {
-    console.error(error instanceof Error ? error.message : error);
-    process.exit(1);
-  },
-);
+printOutcome(runOperatorCommand(operatorActionDependencies, process.argv.slice(2)));

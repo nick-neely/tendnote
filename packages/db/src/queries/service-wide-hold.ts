@@ -1,4 +1,4 @@
-import { desc, isNotNull, isNull } from "drizzle-orm";
+import { desc, isNotNull, isNull, sql } from "drizzle-orm";
 import { getDb } from "../client";
 import { serviceWideHolds } from "../schema";
 
@@ -20,6 +20,21 @@ export async function findOpenServiceWideHold(): Promise<ServiceWideHold | null>
     .select(holdColumns)
     .from(serviceWideHolds)
     .where(isNull(serviceWideHolds.liftedAt))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * The open hold, else the most recently placed one, or `null` when no hold was
+ * ever placed. This is the state the proxy's Redis copy mirrors (ADR 0271).
+ */
+export async function findCurrentServiceWideHold(): Promise<ServiceWideHold | null> {
+  const [row] = await getDb()
+    .select(holdColumns)
+    .from(serviceWideHolds)
+    // `placed_at` comes from the operator's clock, so the open hold must win
+    // even if its time sorts before an older, lifted one.
+    .orderBy(sql`${serviceWideHolds.liftedAt} is null desc`, desc(serviceWideHolds.placedAt))
     .limit(1);
   return row ?? null;
 }

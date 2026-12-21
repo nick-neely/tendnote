@@ -99,7 +99,9 @@ runbook. Also the restore drill, run against an isolated copy of production.
    The hold is a database row, so a branch restored to a point before it was
    placed has no hold. To keep the product offline through the swap, place
    the hold again on the restored branch, with `DATABASE_URL` set to that
-   branch, before the swap.
+   branch, before the swap. The proxy reads a Redis copy of production's row
+   ([ADR 0271](../adr/0271-the-proxy-reads-the-service-wide-hold-from-a-redis-copy.md)),
+   so step 10 brings that copy in line after the swap.
 
 ## Steps
 
@@ -267,7 +269,18 @@ The times below are examples. Use the restore date in branch names.
     ```
 
     Production keeps its connection string, so deployments pick up the restored
-    data without a redeploy. Then, against production:
+    data without a redeploy. The proxy's copy of the Service-Wide Hold still
+    reflects the old data, so rewrite it from the restored record right away,
+    with `REDIS_URL` from the production environment. It only reads the
+    record, so it works while the database is still read-only:
+
+    ```sh
+    DATABASE_URL=$PROD_URL pnpm --filter @tendnote/web service-hold sync
+    ```
+
+    If the product should stay offline and the restored record has no open
+    hold, place it now with `service-hold place <reason>` the same way, after
+    `resume-writes` if the database is read-only. Then, against production:
 
     ```sh
     DATABASE_URL=$PROD_URL pnpm --filter @tendnote/web restore invalidate-sessions
@@ -321,8 +334,9 @@ and counts, not content.
   Sessions invalidated in step 8 stay signed out, which is harmless.
 - **After the swap:** restore production from `production_old_2026-10-04` with
   the same `neon branches restore` command and a new `--preserve-under-name`.
-  Then, against `PROD_URL`, run `resume-writes`, `invalidate-sessions`, and
-  `resume-outbound`. Every restore surface is then deleted under step 12's
+  Then, against `PROD_URL`, run `resume-writes`, rewrite the Service-Wide Hold
+  copy with `service-hold sync` as in step 10, and run
+  `invalidate-sessions` and `resume-outbound`. Every restore surface is then deleted under step 12's
   rule.
 - **After outbound resumes:** emails, exports, and reminders already sent cannot
   be recalled. Fix forward.
