@@ -1,27 +1,17 @@
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { config, proxy } from "./proxy";
 
-const { redis, holdRecord, originalDatabaseUrl } = vi.hoisted(() => {
-  // Set before the proxy module loads, since it names its copy at load time.
-  const originalDatabaseUrl = process.env.DATABASE_URL;
-  process.env.DATABASE_URL = "postgres://app:secret@db.example.test/production";
-  return {
-    originalDatabaseUrl,
-    redis: { get: vi.fn(async (_key: string): Promise<string | null> => null), eval: vi.fn() },
-    holdRecord: {
-      findCurrentServiceWideHold: vi.fn(async () => null),
-      isServiceWideHoldActive: vi.fn(async () => false),
-    },
-  };
-});
+const { redis, holdRecord } = vi.hoisted(() => ({
+  redis: { get: vi.fn(async (_key: string): Promise<string | null> => null) },
+  holdRecord: {
+    findCurrentServiceWideHold: vi.fn(async () => null),
+    isServiceWideHoldActive: vi.fn(async () => false),
+  },
+}));
 vi.mock("@/lib/cache/redis", () => ({ getRedis: () => redis }));
 vi.mock("@tendnote/db/queries/service-wide-hold", () => holdRecord);
-afterAll(() => {
-  if (originalDatabaseUrl === undefined) delete process.env.DATABASE_URL;
-  else process.env.DATABASE_URL = originalDatabaseUrl;
-});
 
 function proxyRuns(path: string): boolean {
   return unstable_doesMiddlewareMatch({ config, url: `https://app.tendnote.com${path}` });
@@ -71,6 +61,7 @@ describe("proxy hold lookup", () => {
 
   it("answers from the Redis copy of the hold, never waking the database (#775)", async () => {
     vi.stubEnv("TENDNOTE_ADMISSION_MODE", "hosted");
+    vi.stubEnv("DATABASE_URL", "postgres://app:secret@db.example.test/production");
     redis.get.mockResolvedValue("held:hold_1");
 
     const response = await proxy(new NextRequest("https://app.tendnote.com/"));

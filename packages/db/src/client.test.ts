@@ -27,6 +27,7 @@ describe("databaseIdentity", () => {
   it.each([
     ["postgres://app@ep-quiet-1.us-east-1.aws.neon.tech/neondb?sslmode=require"],
     ["postgres://other@ep-quiet-1-pooler.us-east-1.aws.neon.tech/neondb"],
+    ["postgresql://app@EP-Quiet-1.us-east-1.aws.neon.tech:5432/neondb"],
   ])("names the same database for %s", (url) => {
     expect(databaseIdentity(url)).toBe("ep-quiet-1.us-east-1.aws.neon.tech/neondb");
   });

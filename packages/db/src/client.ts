@@ -27,14 +27,15 @@ function getDatabaseUrl() {
 
 /**
  * Which database a connection string reaches: host, port and database name.
- * Credentials and options are left out, and Neon's `-pooler` host suffix is
- * dropped, so a rotated password or the pooled versus direct string still
- * names the same database.
+ * Credentials and options are left out, the host is lowercased, the default
+ * port 5432 is dropped, and so is Neon's `-pooler` host suffix. A rotated
+ * password, or the pooled versus direct string from Vercel or the Neon CLI,
+ * then names the same database.
  */
 export function databaseIdentity(url: string = getDatabaseUrl()): string {
   const { hostname, port, pathname } = new URL(url);
-  const host = hostname.replace(/^([^.]+)-pooler\./, "$1.");
-  return `${host}${port ? `:${port}` : ""}${pathname}`;
+  const host = hostname.toLowerCase().replace(/^([^.]+)-pooler\./, "$1.");
+  return `${host}${port && port !== "5432" ? `:${port}` : ""}${pathname}`;
 }
 
 export function resolveDatabaseDriver(input: { configuredDriver?: string }): "postgres" {
