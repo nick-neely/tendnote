@@ -49,8 +49,9 @@ export function createServiceHoldCopy(input: {
   return {
     /**
      * Whether a hold is in force, from the copy. With no copy yet, or when
-     * Redis cannot answer in time, the record decides, so a lost copy never lets the
-     * product through during a hold. A missing copy is seeded from that read.
+     * Redis cannot answer in time, the record decides, so a lost copy never
+     * lets the product through during a hold. A missing copy is seeded from
+     * that read.
      */
     async isHeld(): Promise<boolean> {
       let copy: string | null;

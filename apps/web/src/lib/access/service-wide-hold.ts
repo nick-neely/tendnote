@@ -16,11 +16,12 @@ export type ServiceWideHoldDependencies = {
 };
 
 /**
- * Place the Service-Wide Hold. From the moment the record commits, the product
- * goes offline for every account within the proxy's re-read interval, leaving
- * only the Stripe webhook receiver, and export, deletion, and background work
- * wait. Running it again while a hold is open changes nothing and says so; the
- * open hold keeps its original reason and time.
+ * Place the Service-Wide Hold. Once the record and the proxy's copy are
+ * written, the product goes offline for every account within the proxy's
+ * re-read interval, leaving only the Stripe webhook receiver, and export,
+ * deletion, and background work wait. Running it again while a hold is open
+ * changes nothing in the record and says so; the open hold keeps its original
+ * reason and time.
  */
 export async function placeServiceWideHold(
   deps: ServiceWideHoldDependencies,
