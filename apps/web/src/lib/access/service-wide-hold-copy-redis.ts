@@ -1,5 +1,6 @@
 import { databaseIdentity } from "@tendnote/db/client";
 import { findCurrentServiceWideHold } from "@tendnote/db/queries/service-wide-hold";
+import { waitUntil } from "@vercel/functions";
 import type Redis from "ioredis";
 import { getRedis } from "@/lib/cache/redis";
 import {
@@ -34,4 +35,5 @@ export const serviceHoldCopy = createServiceHoldCopy({
   store: redisHoldCopyStore(getRedis),
   readRecord: findCurrentServiceWideHold,
   logger: console,
+  keepAlive: waitUntil,
 });

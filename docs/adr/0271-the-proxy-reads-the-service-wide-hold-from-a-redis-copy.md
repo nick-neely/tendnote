@@ -30,7 +30,8 @@ so a hosted deployment cannot serve signed-in users without it.
 
 **The proxy reads a copy of the hold from Redis.** The key
 `tendnote:service-wide-hold:<database>` holds `held:<id>` while a hold is
-open, `lifted:<id>` for the latest lifted hold, or `none` before any hold.
+open, `lifted:<id>` for the latest lifted hold, or `none` before any hold,
+followed by `#` and a stamp unique to each write.
 `<database>` is the host, port and name of the database the copy mirrors,
 without credentials or Neon's `-pooler` suffix. Preview and Production share
 one Redis but not one database, so each keeps its own copy. The proxy keeps
@@ -45,10 +46,13 @@ consumer still read the row.
 **No write overwrites a newer state.** Every writer reads the copy, then the
 row, and replaces the copy only if it still holds the value read first, using
 one compare-and-set script. With no copy, the proxy seeds it this way without
-waiting for the write. Each recovery pass repairs a drifted copy this way. The
-hold command does the same and starts over when another writer got there
-first. Because each value names its hold, a place or lift that lands in
-between changes the value, and the stale write is refused.
+holding up the response, and the platform keeps the write running for up to
+five seconds afterwards. Each recovery pass repairs a drifted copy this way.
+The hold command rewrites the copy even when its state already matches, and
+starts over when another writer got there first. Because every write leaves a
+new stamp, a write that lands in between always changes the value, and the
+stale write is refused. The state alone would not be enough: holds placed from
+disagreeing clocks can bring the row back to a state the copy showed before.
 
 **When Redis does not answer within 500 milliseconds, the row decides.** An
 unreachable Redis makes the client retry for longer than the proxy's whole

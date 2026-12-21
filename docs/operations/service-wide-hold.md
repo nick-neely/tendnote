@@ -82,7 +82,8 @@ Whenever scope is unknown, place the hold first and investigate after.
 One `service_wide_holds` row holds the reason and `placed_at`. The lift adds
 `lifted_at`. At most one hold is open at a time. The Redis key
 `tendnote:service-wide-hold:<database>` mirrors the row as `held:<holdId>`,
-`lifted:<holdId>`, or `none` before any hold. `<database>` is the database's
+`lifted:<holdId>`, or `none` before any hold, each followed by a `#` stamp that
+changes on every write. `<database>` is the database's
 host, port and name, so a Preview with its own database has its own copy. The
 hourly recovery pass repairs a copy that drifts. No Stripe, session, or
 account record changes. Note the `holdId` in the Incident Record.

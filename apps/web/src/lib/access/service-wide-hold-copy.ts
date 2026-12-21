@@ -18,15 +18,24 @@ export type HoldCopyStore = {
 };
 
 /**
- * The copy names the hold it reflects, `held:<id>` or `lifted:<id>`, or `none`
- * before any hold. A writer that read the record before a newer place or lift
- * therefore expects a value that has since changed, and its write is refused
- * instead of overwriting the newer state.
+ * The state a copy reflects: `held:<id>` or `lifted:<id>`, or `none` before
+ * any hold.
  */
-function copyOf(hold: ServiceWideHold | null): string {
+function stateOf(hold: ServiceWideHold | null): string {
   if (!hold) return "none";
   return `${hold.liftedAt ? "lifted" : "held"}:${hold.id}`;
 }
+
+/**
+ * Every write stamps the state, so no two writes leave the same value. A
+ * writer that read the copy before another write therefore always has its
+ * own refused. The state alone is not enough: holds placed from disagreeing
+ * clocks can bring the record back to a state the copy showed before, and a
+ * place delayed past a lift would then land over it.
+ */
+const stamped = (state: string) => `${state}#${crypto.randomUUID()}`;
+
+const stateIn = (copy: string) => copy.split("#", 1)[0];
 
 const isHeldCopy = (copy: string) => copy.startsWith("held:");
 
@@ -38,8 +47,9 @@ const isHeldCopy = (copy: string) => copy.startsWith("held:");
 const COPY_READ_TIMEOUT_MS = 500;
 
 /**
- * How long a repair may wait on Redis. A connection that stays open without
- * answering would otherwise hold up the recovery pass or the hold command.
+ * How long a copy write may wait on Redis. A connection that stays open
+ * without answering would otherwise hold up the recovery pass or the hold
+ * command, or keep the proxy's invocation alive after its response.
  */
 const COPY_SYNC_TIMEOUT_MS = 5_000;
 
@@ -61,6 +71,8 @@ export function createServiceHoldCopy(input: {
   store: HoldCopyStore;
   readRecord: () => Promise<ServiceWideHold | null>;
   logger?: Pick<Console, "error">;
+  /** Keeps the proxy's seed write running after the response (the platform's `waitUntil`). */
+  keepAlive?: (task: Promise<unknown>) => void;
   copyReadTimeoutMs?: number;
   copySyncTimeoutMs?: number;
 }) {
@@ -69,6 +81,7 @@ export function createServiceHoldCopy(input: {
     store,
     readRecord,
     logger,
+    keepAlive = () => undefined,
     copyReadTimeoutMs = COPY_READ_TIMEOUT_MS,
     copySyncTimeoutMs = COPY_SYNC_TIMEOUT_MS,
   } = input;
@@ -77,16 +90,16 @@ export function createServiceHoldCopy(input: {
   };
 
   /**
-   * Brings a copy that drifted from the record back in line, leaving it alone
-   * when another writer changed it meanwhile.
+   * Writes the record's state over the copy, unless another writer changed
+   * the copy meanwhile. `rewrite` writes even when the state already matches.
    */
-  function reconcile(): Promise<"current" | "repaired" | "superseded"> {
+  function sync(rewrite: boolean): Promise<"current" | "repaired" | "superseded"> {
     return withTimeout(
       (async () => {
         const copy = await store.get(key());
-        const fromRecord = copyOf(await readRecord());
-        if (copy === fromRecord) return "current" as const;
-        return (await store.replace(key(), copy, fromRecord)) ? "repaired" : "superseded";
+        const fromRecord = stateOf(await readRecord());
+        if (!rewrite && copy !== null && stateIn(copy) === fromRecord) return "current" as const;
+        return (await store.replace(key(), copy, stamped(fromRecord))) ? "repaired" : "superseded";
       })(),
       copySyncTimeoutMs,
     );
@@ -105,29 +118,34 @@ export function createServiceHoldCopy(input: {
         copy = await withTimeout(store.get(key()), copyReadTimeoutMs);
       } catch (error) {
         logFailure("service_wide_hold.copy_read_failed")(error);
-        return isHeldCopy(copyOf(await readRecord()));
+        return isHeldCopy(stateOf(await readRecord()));
       }
       if (copy !== null) return isHeldCopy(copy);
 
-      const fromRecord = copyOf(await readRecord());
+      const fromRecord = stateOf(await readRecord());
       // Not awaited: a stalled write must not spend the proxy's read budget.
       // If it is lost, the next request seeds the copy again.
-      void store
-        .replace(key(), null, fromRecord)
-        .catch(logFailure("service_wide_hold.copy_seed_failed"));
+      keepAlive(
+        withTimeout(store.replace(key(), null, stamped(fromRecord)), copySyncTimeoutMs).then(
+          () => undefined,
+          logFailure("service_wide_hold.copy_seed_failed"),
+        ),
+      );
       return isHeldCopy(fromRecord);
     },
 
-    reconcile,
+    /** The recovery pass: repairs a copy that drifted from the record. */
+    reconcile: () => sync(false),
 
     /**
-     * The hold command's last step: brings the copy in line with the record,
-     * starting over whenever another writer changed it first, so an older
-     * command's write can never land over a newer one's.
+     * The hold command's last step: rewrites the copy from the record,
+     * starting over whenever another writer changed it first. The rewrite
+     * changes the copy even when its state already matches, so an older
+     * command's pending write is refused rather than landing over this one.
      */
     async publish(): Promise<void> {
       for (let attempt = 0; attempt < PUBLISH_ATTEMPTS; attempt++) {
-        if ((await reconcile()) !== "superseded") return;
+        if ((await sync(true)) !== "superseded") return;
       }
       throw new Error("The copy kept changing under other writers.");
     },
