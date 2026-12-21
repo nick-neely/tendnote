@@ -1,8 +1,14 @@
 import type { ServiceWideHold } from "@tendnote/db/queries/service-wide-hold";
 import { withTimeout } from "./service-wide-hold-gate";
 
-/** Where the proxy's copy of the Service-Wide Hold lives in Redis (ADR 0271). */
-export const SERVICE_HOLD_COPY_KEY = "tendnote:service-wide-hold";
+/**
+ * Where the proxy's copy of one database's hold record lives in Redis (ADR
+ * 0271). Preview and Production share a Redis but not a database, so the key
+ * names the database the copy mirrors.
+ */
+export function serviceHoldCopyKey(database: string): string {
+  return `tendnote:service-wide-hold:${database}`;
+}
 
 /** The few Redis operations the copy needs. */
 export type HoldCopyStore = {
@@ -39,12 +45,16 @@ const COPY_READ_TIMEOUT_MS = 500;
  * record, and each recovery pass repairs a copy that drifted from it.
  */
 export function createServiceHoldCopy(input: {
+  key: string;
   store: HoldCopyStore;
   readRecord: () => Promise<ServiceWideHold | null>;
   logger?: Pick<Console, "error">;
   copyReadTimeoutMs?: number;
 }) {
-  const { store, readRecord, logger, copyReadTimeoutMs = COPY_READ_TIMEOUT_MS } = input;
+  const { key, store, readRecord, logger, copyReadTimeoutMs = COPY_READ_TIMEOUT_MS } = input;
+  const logFailure = (event: string) => (error: unknown) => {
+    logger?.error(event, { error: error instanceof Error ? error.message : String(error) });
+  };
 
   return {
     /**
@@ -56,17 +66,17 @@ export function createServiceHoldCopy(input: {
     async isHeld(): Promise<boolean> {
       let copy: string | null;
       try {
-        copy = await withTimeout(store.get(SERVICE_HOLD_COPY_KEY), copyReadTimeoutMs);
+        copy = await withTimeout(store.get(key), copyReadTimeoutMs);
       } catch (error) {
-        logger?.error("service_wide_hold.copy_read_failed", {
-          error: error instanceof Error ? error.message : String(error),
-        });
+        logFailure("service_wide_hold.copy_read_failed")(error);
         return isHeldCopy(copyOf(await readRecord()));
       }
       if (copy !== null) return isHeldCopy(copy);
 
       const fromRecord = copyOf(await readRecord());
-      await store.replace(SERVICE_HOLD_COPY_KEY, null, fromRecord).catch(() => undefined);
+      await store
+        .replace(key, null, fromRecord)
+        .catch(logFailure("service_wide_hold.copy_seed_failed"));
       return isHeldCopy(fromRecord);
     },
 
@@ -75,17 +85,15 @@ export function createServiceHoldCopy(input: {
      * when a hold command changed it meanwhile.
      */
     async reconcile(): Promise<"current" | "repaired" | "superseded"> {
-      const copy = await store.get(SERVICE_HOLD_COPY_KEY);
+      const copy = await store.get(key);
       const fromRecord = copyOf(await readRecord());
       if (copy === fromRecord) return "current";
-      return (await store.replace(SERVICE_HOLD_COPY_KEY, copy, fromRecord))
-        ? "repaired"
-        : "superseded";
+      return (await store.replace(key, copy, fromRecord)) ? "repaired" : "superseded";
     },
 
     /** Writes the record's state over the copy: the hold command's last step. */
     async publish(): Promise<void> {
-      await store.set(SERVICE_HOLD_COPY_KEY, copyOf(await readRecord()));
+      await store.set(key, copyOf(await readRecord()));
     },
   };
 }

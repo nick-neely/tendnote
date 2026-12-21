@@ -1,7 +1,12 @@
+import { databaseIdentity } from "@tendnote/db/client";
 import { findCurrentServiceWideHold } from "@tendnote/db/queries/service-wide-hold";
 import type Redis from "ioredis";
 import { getRedis } from "@/lib/cache/redis";
-import { createServiceHoldCopy, type HoldCopyStore } from "./service-wide-hold-copy";
+import {
+  createServiceHoldCopy,
+  type HoldCopyStore,
+  serviceHoldCopyKey,
+} from "./service-wide-hold-copy";
 
 /** Compare-and-set in one step, so no writer lands between the check and the write. */
 const REPLACE_IF_UNCHANGED = `
@@ -30,6 +35,7 @@ export function redisHoldCopyStore(
 
 /** The Service-Wide Hold copy the proxy, the hold command, and the recovery pass share. */
 export const serviceHoldCopy = createServiceHoldCopy({
+  key: serviceHoldCopyKey(databaseIdentity()),
   store: redisHoldCopyStore(getRedis),
   readRecord: findCurrentServiceWideHold,
   logger: console,

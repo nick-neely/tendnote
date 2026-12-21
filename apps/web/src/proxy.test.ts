@@ -1,9 +1,11 @@
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { config, proxy } from "./proxy";
 
 const { redis, holdRecord } = vi.hoisted(() => ({
+  // Set before the proxy module loads, since it names its copy at load time.
+  _database: (process.env.DATABASE_URL = "postgres://app:secret@db.example.test/production"),
   redis: { get: vi.fn(async (_key: string): Promise<string | null> => null), eval: vi.fn() },
   holdRecord: {
     findCurrentServiceWideHold: vi.fn(async () => null),
@@ -55,6 +57,10 @@ describe("proxy matcher", () => {
 });
 
 describe("proxy hold lookup", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("answers from the Redis copy of the hold, never waking the database (#775)", async () => {
     vi.stubEnv("TENDNOTE_ADMISSION_MODE", "hosted");
     redis.get.mockResolvedValue("held:hold_1");
@@ -62,6 +68,9 @@ describe("proxy hold lookup", () => {
     const response = await proxy(new NextRequest("https://app.tendnote.com/"));
 
     expect(response?.status).toBe(503);
+    // Keyed by the database it mirrors, so a Preview sharing this Redis with
+    // its own database never reads or seeds Production's copy.
+    expect(redis.get).toHaveBeenCalledWith("tendnote:service-wide-hold:db.example.test/production");
     expect(holdRecord.findCurrentServiceWideHold).not.toHaveBeenCalled();
     expect(holdRecord.isServiceWideHoldActive).not.toHaveBeenCalled();
   });

@@ -99,7 +99,9 @@ runbook. Also the restore drill, run against an isolated copy of production.
    The hold is a database row, so a branch restored to a point before it was
    placed has no hold. To keep the product offline through the swap, place
    the hold again on the restored branch, with `DATABASE_URL` set to that
-   branch, before the swap.
+   branch, before the swap. The proxy reads a Redis copy of production's row
+   ([ADR 0271](../adr/0271-the-proxy-reads-the-service-wide-hold-from-a-redis-copy.md)),
+   so step 10 brings that copy in line after the swap.
 
 ## Steps
 
@@ -277,6 +279,19 @@ The times below are examples. Use the restore date in branch names.
     If `the database accepts writes` fails, run `resume-writes` against
     `PROD_URL` and verify again. Sign in as the operator and confirm the data is
     as of the restore point.
+
+    The proxy's copy of the Service-Wide Hold still reflects the old data.
+    Rewrite it from the restored record, with `REDIS_URL` from the production
+    environment. If the product should stay offline, run:
+
+    ```sh
+    DATABASE_URL=$PROD_URL pnpm --filter @tendnote/web service-hold place <reason>
+    ```
+
+    It reports `alreadyHeld: true` when the restored record already has the
+    hold. Otherwise run `service-hold lift` the same way. When the restored
+    record has no open hold, it reports "No Service-Wide Hold is in force."
+    after clearing the copy.
 
 11. **Re-enable outbound.**
 

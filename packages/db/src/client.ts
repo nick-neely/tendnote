@@ -25,6 +25,18 @@ function getDatabaseUrl() {
   return process.env.DATABASE_URL ?? localDatabaseUrl;
 }
 
+/**
+ * Which database a connection string reaches: host, port and database name.
+ * Credentials and options are left out, and Neon's `-pooler` host suffix is
+ * dropped, so a rotated password or the pooled versus direct string still
+ * names the same database.
+ */
+export function databaseIdentity(url: string = getDatabaseUrl()): string {
+  const { hostname, port, pathname } = new URL(url);
+  const host = hostname.replace(/^([^.]+)-pooler\./, "$1.");
+  return `${host}${port ? `:${port}` : ""}${pathname}`;
+}
+
 export function resolveDatabaseDriver(input: { configuredDriver?: string }): "postgres" {
   // Hostname heuristics are forbidden: Neon supports regular Postgres connections,
   // and choosing neon-http from the host silently disabled every lifecycle path that

@@ -36,7 +36,7 @@ export async function placeServiceWideHold(
     : await deps
         .recordServiceWideHold({ reason, placedAt: input.now ?? new Date() })
         .then((hold) => ({ holdId: hold.id, placedAt: hold.placedAt, alreadyHeld: false }));
-  await publishHoldCopy(deps);
+  await publishCopyOrExplain(deps);
   return result;
 }
 
@@ -52,7 +52,7 @@ export async function liftServiceWideHold(
 ): Promise<{ holdId: string; placedAt: Date; liftedAt: Date }> {
   const lifted = await deps.liftServiceWideHold({ at: input.now ?? new Date() });
   // Also when nothing was open: a copy left saying "held" is put right.
-  await publishHoldCopy(deps);
+  await publishCopyOrExplain(deps);
   if (!lifted?.liftedAt) throw new Error("No Service-Wide Hold is in force.");
   return { holdId: lifted.id, placedAt: lifted.placedAt, liftedAt: lifted.liftedAt };
 }
@@ -62,7 +62,7 @@ export async function liftServiceWideHold(
  * right and the proxy behind it. Running the same command again rewrites the
  * copy without changing the record.
  */
-async function publishHoldCopy(deps: ServiceWideHoldDependencies): Promise<void> {
+async function publishCopyOrExplain(deps: ServiceWideHoldDependencies): Promise<void> {
   try {
     await deps.publishHoldCopy();
   } catch (error) {

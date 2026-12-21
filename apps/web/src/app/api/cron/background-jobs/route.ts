@@ -113,11 +113,13 @@ export async function GET(request: NextRequest) {
   // cannot skip it. A copy wrongly saying "held" never gets here on a hosted
   // deployment, since the proxy refuses this route; rerunning the hold command
   // repairs that one.
-  await serviceHoldCopy.reconcile().catch((error: unknown) => {
+  const holdCopy = await serviceHoldCopy.reconcile().catch((error: unknown) => {
     console.error("service_wide_hold.copy_reconcile_failed", {
       error: error instanceof Error ? error.message : String(error),
     });
   });
+  // A repair means a copy write was lost or a restore changed the record.
+  if (holdCopy === "repaired") console.warn("service_wide_hold.copy_repaired");
 
   // A restore holds every pass until the operator resumes outbound (#623). A
   // missed pass is ordinary for a cron, so nothing here needs to catch up.

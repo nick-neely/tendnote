@@ -1,5 +1,5 @@
 import type { ServiceWideHold } from "@tendnote/db/queries/service-wide-hold";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   liftServiceWideHold,
   placeServiceWideHold,
@@ -15,9 +15,9 @@ function holdRecords() {
   // What the proxy's Redis copy would say: whether a hold was open when written.
   const copy = { held: null as boolean | null };
   const deps: ServiceWideHoldDependencies = {
-    publishHoldCopy: vi.fn(async () => {
+    publishHoldCopy: async () => {
       copy.held = holds.some((hold) => !hold.liftedAt);
-    }),
+    },
     findOpenServiceWideHold: async () => holds.find((hold) => !hold.liftedAt) ?? null,
     recordServiceWideHold: async ({ reason, placedAt }) => {
       const hold = { id: `hold_${holds.length + 1}`, reason, placedAt, liftedAt: null };

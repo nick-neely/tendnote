@@ -29,10 +29,12 @@ so a hosted deployment cannot serve signed-in users without it.
 ## Decision
 
 **The proxy reads a copy of the hold from Redis.** The key
-`tendnote:service-wide-hold` holds `held:<id>` while a hold is open,
-`lifted:<id>` for the latest lifted hold, or `none` before any hold. The
-proxy keeps ADR 0262's five-second reuse and 1.5-second read budget around
-this read.
+`tendnote:service-wide-hold:<database>` holds `held:<id>` while a hold is
+open, `lifted:<id>` for the latest lifted hold, or `none` before any hold.
+`<database>` is the host, port and name of the database the copy mirrors,
+without credentials or Neon's `-pooler` suffix. Preview and Production share
+one Redis but not one database, so each keeps its own copy. The proxy keeps
+ADR 0262's five-second reuse and 1.5-second read budget around this read.
 
 **The record stays the source.** `service-hold place` and `lift` write the row
 first and then overwrite the copy from the record, including when the hold
@@ -54,19 +56,21 @@ budget, which would otherwise keep a stale "not held" answer.
 ## Consequences
 
 - Signed-out pages, unknown paths and probes no longer read Postgres at the
-  proxy. A local production build in hosted mode served 30 such requests with
-  no database transaction.
-- Placing a hold took effect on the next request and lifting it within five
-  seconds in that build, as before.
+  proxy, and a hold still takes effect and lifts within about five seconds.
 - During a Redis outage, the proxy reads the row every five seconds per
-  instance, so the database stays awake but the hold is still enforced.
+  instance. The hold is still enforced, but the database stays awake, and
+  the row read has about one second of the budget left. A new instance
+  facing a suspended database may keep its "not held" start until the row
+  answers, as ADR 0262 already allows.
 - A copy wrongly saying "not held" while the row is open is repaired by the
   next recovery pass, at most about an hour later. A copy wrongly saying
   "held" keeps the cron route behind the proxy, so only the hold command
-  repairs it. That copy only exists after a command reported a failed copy
-  write, which the runbook says to rerun.
-- A restore to a point before a hold leaves the copy saying "held". The
-  product stays held after the swap until the operator runs `service-hold
-  lift`, which reports that no hold is in force and clears the copy.
+  repairs it. Either can follow a command that reported a failed copy write
+  or two hold commands run at once; the runbook has the operator rerun the
+  command.
+- A restore keeps production's connection string, so the copy still
+  reflects the old data after the swap. The
+  [restore runbook](../operations/restore.md) rewrites it with the hold
+  command.
 - Losing the copy, for example to eviction, costs one database read per
   instance until it is seeded again.

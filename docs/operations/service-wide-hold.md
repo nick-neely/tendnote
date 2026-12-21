@@ -81,8 +81,10 @@ Whenever scope is unknown, place the hold first and investigate after.
 
 One `service_wide_holds` row holds the reason and `placed_at`. The lift adds
 `lifted_at`. At most one hold is open at a time. The Redis key
-`tendnote:service-wide-hold` mirrors the row as `held:<holdId>` or
-`lifted:<holdId>`, and the hourly recovery pass repairs it if it drifts. No Stripe, session, or
+`tendnote:service-wide-hold:<database>` mirrors the row as `held:<holdId>`,
+`lifted:<holdId>`, or `none` before any hold. `<database>` is the database's
+host and name, so a Preview with its own database has its own copy. The
+hourly recovery pass repairs a copy that drifts. No Stripe, session, or
 account record changes. Note the `holdId` in the Incident Record.
 
 ## Verification
@@ -104,6 +106,6 @@ are redelivered after the lift.
 A restore to a point before the hold brings back a database with no hold
 row. If the hold must outlast a [restore](restore.md), place it again on the
 restored branch before the swap, with `DATABASE_URL` set to that branch.
-Otherwise the Redis copy still says "held" after the swap. Run
-`service-hold lift` against the restored branch to clear it. It reports that
-no hold is in force.
+Either way, the Redis copy still reflects the old data after the swap. The
+[restore runbook](restore.md) rewrites it with `service-hold place` or
+`lift` against production.
